@@ -63,28 +63,38 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
     val transactions by vm.transactions.collectAsState()
     val allBudgets by vm.budgets.collectAsState()
     val recurring by vm.recurring.collectAsState()
-    val splitRows by vm.splits.collectAsState()
     val splitPayments by vm.splitPayments.collectAsState()
-    val splitMembers by vm.splitMembers.collectAsState()
-    val splitBills by vm.splitBills.collectAsState()
+    val goals by vm.goals.collectAsState()
+    // Splits, totals and suggestions are worked out by the ViewModel on a background thread.
+    val overview by vm.overview.collectAsState()
     // A budget belongs to the month it was created in (monthKey "yyyy-MM").
     val currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
-    val budgets = allBudgets.filter { it.monthKey == currentMonthKey }
-    val splitSummaries = remember(splitRows, splitPayments, transactions, splitMembers, splitBills) {
-        buildSplitSummaries(splitRows, splitPayments, transactions, splitMembers, splitBills)
-    }
+    val budgets = remember(allBudgets, currentMonthKey) { allBudgets.filter { it.monthKey == currentMonthKey } }
+    val splitSummaries = overview.splitSummaries
     // Transactions linked to a split as a friend's repayment: shown struck out, never counted
     // in income, expenses or net flow.
-    val splitPaymentTransactionIds = remember(splitPayments) { splitPayments.mapNotNull { it.transactionId }.toSet() }
-    val countedTransactions = remember(transactions, splitPaymentTransactionIds) {
-        transactions.filter { it.id !in splitPaymentTransactionIds }
-    }
-    val splitSuggestions = remember(splitSummaries, transactions, splitPaymentTransactionIds, vm.dismissedSuggestions) {
-        suggestSplitPayments(splitSummaries, transactions, splitPaymentTransactionIds, vm.dismissedSuggestions)
-    }
-    val income = countedTransactions.filter { it.transactionType == "INCOME" }.sumOf { it.amount }
-    val expensesTotal = countedTransactions.filter { it.transactionType == "EXPENSE" }.sumOf { it.amount }
+    val splitPaymentTransactionIds = overview.splitPaymentTransactionIds
+    val countedTransactions = overview.counted
+    val splitSuggestions = overview.suggestions
+    val income = overview.income
+    val expensesTotal = overview.expenses
+    val customCategories = com.smartexpensetracker.data.CustomCategories.items
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    /** Deletes, then offers Undo for a few seconds. */
+    fun deleteWithUndo(ids: List<Long>) {
+        scope.launch {
+            val undo = vm.deleteTransactions(ids)
+            if (undo.count == 0) return@launch
+            val result = snackbar.showSnackbar(
+                message = if (undo.count == 1) "Transaction deleted" else "${undo.count} transactions deleted",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) vm.undoDelete(undo)
+        }
+    }
     fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
 
     var search by remember { mutableStateOf("") }
@@ -184,6 +194,11 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
 
     Scaffold(
         containerColor = Navy,
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                Snackbar(data, containerColor = Ink, contentColor = Navy, actionColor = Purple, shape = RoundedCornerShape(12.dp))
+            }
+        },
         bottomBar = {
             Box(
                 modifier = Modifier
@@ -195,8 +210,8 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(62.dp)
-                        .background(Color(0xFFFFF1E6), RoundedCornerShape(16.dp))
-                        .border(1.dp, Color(0xFFF1DCCB), RoundedCornerShape(16.dp))
+                        .background(SoftTint, RoundedCornerShape(16.dp))
+                        .border(1.dp, Hairline, RoundedCornerShape(16.dp))
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
@@ -224,7 +239,7 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = destination,
-                                tint = if (selected) Color.White else Color(0xFF806F63),
+                                tint = if (selected) Color.White else Muted,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -241,7 +256,7 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
             when (if (vm.page in MenuPages) "Home" else vm.page) {
                 "Transactions" -> TransactionsPage(
                     transactions, search, context = activity, onSearch = { search = it },
-                    onDelete = { id -> scope.launch { vm.deleteTransaction(id) } },
+                    onDelete = ::deleteWithUndo,
                     onDeleteAll = {
                         scope.launch {
                             vm.deleteAllTransactions()
@@ -269,7 +284,13 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                     onRemoveSplitPayment = { payment -> scope.launch { vm.removeSplitPayment(payment) } },
                     onMarkPaid = { split, member -> scope.launch { toast(vm.markPaid(split, member)) } },
                     onAcceptSuggestion = { suggestion -> scope.launch { toast(vm.acceptSuggestion(suggestion)) } },
-                    onDismissSuggestion = vm::dismissSuggestion
+                    onDismissSuggestion = vm::dismissSuggestion,
+                    goals = goals,
+                    onSaveGoal = { goal -> scope.launch { vm.saveGoal(goal) } },
+                    onDeleteGoal = { goal -> scope.launch { vm.deleteGoal(goal) } },
+                    settleUp = overview.settleUp,
+                    onUpdateSplitPeople = { split, drafts -> scope.launch { toast(vm.updateSplitPeople(split, drafts)) } },
+                    onDeleteSplit = { split -> scope.launch { toast(vm.deleteSplit(split)) } }
                 )
                 "Merchants" -> MerchantsPage(
                     items = countedTransactions.filter { it.isMerchant },
@@ -312,7 +333,11 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                             },
                             onDelete = { id -> scope.launch { vm.deleteBudget(id) } }
                         )
-                        "Categories" -> CategoriesPage(countedTransactions)
+                        "Categories" -> CategoriesPage(
+                            countedTransactions, customCategories,
+                            onSave = { category -> scope.launch { vm.saveCategory(category); toast("${category.name} added") } },
+                            onDelete = { name -> scope.launch { vm.deleteCategory(name) } }
+                        )
                         "Recurring" -> RecurringPage(
                             items = recurring,
                             onAdd = { item -> scope.launch { toast(vm.saveRecurring(item)) } },
@@ -328,6 +353,8 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                                 backupLauncher.launch("pennywise-backup-$stamp.json")
                             },
                             onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                            theme = AppTheme.mode,
+                            onTheme = { mode -> AppTheme.setMode(activity, mode) },
                             appLock = appLockEnabled,
                             onAppLock = { enable ->
                                 if (!AppLock.isAvailable(activity)) {
@@ -353,7 +380,7 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
             AlertDialog(
                 onDismissRequest = { showSmsTrackingDialog = false },
                 shape = RoundedCornerShape(16.dp),
-                containerColor = Color.White,
+                containerColor = Panel,
                 title = {
                     Text(
                         "SMS auto tracking",
@@ -435,7 +462,7 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
         AlertDialog(
             onDismissRequest = { showScanDaysDialog = false },
             shape = RoundedCornerShape(16.dp),
-            containerColor = Color.White,
+            containerColor = Panel,
             title = { Text("Scan SMS history") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -474,7 +501,7 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
         AlertDialog(
             onDismissRequest = { showSmsReview = false },
             shape = RoundedCornerShape(16.dp),
-            containerColor = Color.White,
+            containerColor = Panel,
             title = { Text("Review detected transactions (${detectedSms.size})") },
             text = {
                 if (detectedSms.isEmpty()) {
@@ -517,7 +544,7 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
             shape = RoundedCornerShape(16.dp),
-            containerColor = Color.White,
+            containerColor = Panel,
             title = { Text("Restore backup?", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
             text = { Text("All transactions, budgets, recurring payments and splits on this phone are replaced by the ones in the backup. This cannot be undone.") },
             confirmButton = {
@@ -541,7 +568,8 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
     }
 
     // Goals are kept by the Analytics page; read them again each time the pop-up opens.
-    val editorGoals = remember(vm.editor.visible) { loadAnalyticsGoals(activity) }
+    val editorGoals = goals
+    var editPeopleForTransaction by remember { mutableStateOf<Long?>(null) }
     if (vm.editor.visible) {
         TransactionEditorDialog(
             state = vm.editor,
@@ -553,7 +581,19 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                 toast("Removed from split")
             },
             goalProgress = editorGoalProgress(vm.editor, editorGoals, countedTransactions),
-            onRemoveFromSplit = { id -> scope.launch { toast(vm.removeSpendFromSplit(id)) } }
+            onRemoveFromSplit = { id -> scope.launch { toast(vm.removeSpendFromSplit(id)) } },
+            onEditSplitPeople = { id -> editPeopleForTransaction = id }
+        )
+    }
+    splitSummaries.firstOrNull { s -> editPeopleForTransaction?.let { it in s.billTransactionIds } == true }?.let { summary ->
+        com.smartexpensetracker.ui.splits.EditSplitPeopleDialog(
+            summary = summary,
+            onDismiss = { editPeopleForTransaction = null },
+            onSave = { drafts ->
+                editPeopleForTransaction = null
+                vm.editor.visible = false
+                scope.launch { toast(vm.updateSplitPeople(summary, drafts)) }
+            }
         )
     }
 }

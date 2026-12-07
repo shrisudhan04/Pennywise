@@ -218,3 +218,26 @@ fun scaleShares(members: List<SplitMemberEntity>, oldTotal: Double, newTotal: Do
 /** The user's part of one spend, given their share of the whole split. */
 fun myPartOf(fullAmount: Double, myShare: Double, total: Double): Double =
     if (total <= 0) fullAmount else (fullAmount * myShare / total * 100).roundToLong() / 100.0
+
+/** What one person owes the user across every unclosed split. */
+data class PersonBalance(val name: String, val owed: Double, val items: List<Pair<SplitSummary, MemberStatus>>)
+
+/**
+ * Unpaid shares grouped by person, most owed first. Named people are matched across splits by
+ * name (case and spaces ignored); unnamed ones ("Person 2") stay per split, as "Person 2 · Dinner".
+ */
+fun settleUpByPerson(splits: List<SplitSummary>): List<PersonBalance> =
+    splits.filter { !it.isSettled }
+        .flatMap { s -> s.unpaid.map { s to it } }
+        .groupBy { (s, m) ->
+            val name = m.member.name.trim()
+            if (name.isEmpty() || name.matches(Regex("Person \\d+"))) "${name.ifEmpty { "Someone" }} · ${s.split.name}"
+            else name.lowercase().replace(Regex("\\s+"), " ")
+        }
+        .map { (key, items) ->
+            val first = items.first().second.member.name.trim()
+            val display = if (key.contains(" · ")) key else first
+            PersonBalance(display, items.sumOf { (_, m) -> (m.member.share - m.paidAmount).coerceAtLeast(0.0) }, items)
+        }
+        .filter { it.owed > 0.004 }
+        .sortedByDescending { it.owed }

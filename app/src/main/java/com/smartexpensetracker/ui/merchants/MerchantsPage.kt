@@ -92,10 +92,10 @@ internal fun MerchantsPage(
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.White,
-                unfocusedContainerColor = Color.White,
+                focusedContainerColor = Panel,
+                unfocusedContainerColor = Panel,
                 focusedBorderColor = Color(0xFFE85D32),
-                unfocusedBorderColor = Color(0xFFF0D7C5),
+                unfocusedBorderColor = Hairline,
                 focusedTextColor = Ink,
                 unfocusedTextColor = Ink,
                 cursorColor = Purple
@@ -116,7 +116,7 @@ internal fun MerchantsPage(
                     },
                     shape = RoundedCornerShape(10.dp),
                     color = if (active) Purple else Color.White,
-                    border = BorderStroke(1.dp, if (active) Purple else Color(0xFFF0D7C5))
+                    border = BorderStroke(1.dp, if (active) Purple else Hairline)
                 ) {
                     Text(
                         tab,
@@ -215,7 +215,7 @@ internal fun MerchantsPage(
                             }
                         ),
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = if (checked) Color(0xFFFFEFE5) else Color.White),
+                        colors = CardDefaults.cardColors(containerColor = if (checked) SoftTint else Color.White),
                         border = if (checked) BorderStroke(1.dp, Purple) else null
                     ) {
                         Row(
@@ -234,7 +234,7 @@ internal fun MerchantsPage(
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(displayName, color = Ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                Text("${txns.size} transaction${if (txns.size == 1) "" else "s"}", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                Text("${txns.size} transaction${if (txns.size == 1) "" else "s"}", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                             }
                             if (!selectionMode) Icon(Icons.Default.ChevronRight, contentDescription = "View transactions", tint = Muted)
                         }
@@ -277,7 +277,7 @@ internal fun MerchantsPage(
                                 }
                             ),
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = if (checked) Color(0xFFFFEFE5) else Color.White),
+                            colors = CardDefaults.cardColors(containerColor = if (checked) SoftTint else Color.White),
                             border = if (checked) BorderStroke(1.dp, Purple) else null
                         ) {
                             Row(
@@ -296,7 +296,7 @@ internal fun MerchantsPage(
                                 }
                                 Column(Modifier.weight(1f)) {
                                     Text(displayName, color = Ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                    Text("${txns.size} transaction${if (txns.size == 1) "" else "s"}", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                    Text("${txns.size} transaction${if (txns.size == 1) "" else "s"}", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                                 }
                                 if (!selectionMode) Icon(Icons.Default.ChevronRight, contentDescription = "View transactions", tint = Muted)
                             }
@@ -351,12 +351,12 @@ internal fun MerchantsPage(
                             Card(
                                 modifier = Modifier.fillMaxWidth().clickable { openedMerchant = key },
                                 shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White)
+                                colors = CardDefaults.cardColors(containerColor = Panel)
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(merchantNames[key].orEmpty().ifBlank { key }, color = Ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                        Text("${txns.size} transaction${if (txns.size == 1) "" else "s"}", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                        Text("${txns.size} transaction${if (txns.size == 1) "" else "s"}", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                                     }
                                     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Muted)
                                 }
@@ -384,7 +384,7 @@ internal fun MerchantsPage(
     if (showGroupDialog) {
         AlertDialog(
             onDismissRequest = { showGroupDialog = false },
-            containerColor = Color.White,
+            containerColor = Panel,
             titleContentColor = Ink,
             textContentColor = Ink,
             title = { Text("Group merchants", color = Ink, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold) },
@@ -396,9 +396,9 @@ internal fun MerchantsPage(
                             onClick = { categoryExpanded = true },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFFE8D8CC)),
+                            border = BorderStroke(1.dp, Hairline),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.White,
+                                containerColor = Panel,
                                 contentColor = Ink
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
@@ -417,7 +417,7 @@ internal fun MerchantsPage(
                             expanded = categoryExpanded,
                             onDismissRequest = { categoryExpanded = false },
                             modifier = Modifier
-                                .background(Color.White, RoundedCornerShape(10.dp))
+                                .background(Panel, RoundedCornerShape(10.dp))
                                 .heightIn(max = 250.dp)
                                 .widthIn(min = 220.dp)
                         ) {
@@ -425,7 +425,7 @@ internal fun MerchantsPage(
                                 modifier = Modifier
                                     .heightIn(max = 250.dp)
                                     .verticalScroll(rememberScrollState())
-                                    .background(Color.White)
+                                    .background(Panel)
                             ) {
                                 (categories + items.map { it.category }.filter { it.isNotBlank() })
                                     .distinct()
@@ -488,7 +488,7 @@ internal fun CategoryTransactionsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth(),
-        containerColor = Color.White,
+        containerColor = Panel,
         titleContentColor = Ink,
         textContentColor = Ink,
         title = {
@@ -533,7 +533,7 @@ internal fun CategoryTransactionsDialog(
                                     .format(Date(txn.transactionDate)),
                                 color = Muted,
                                 fontFamily = Poppins,
-                                fontSize = 10.sp
+                                fontSize = 11.sp
                             )
                         }
                         Text(
@@ -544,7 +544,7 @@ internal fun CategoryTransactionsDialog(
                             maxLines = 1
                         )
                     }
-                    HorizontalDivider(color = Color(0xFFF0E6DF))
+                    HorizontalDivider(color = Hairline)
                 }
                 if (sortedTransactions.isEmpty()) {
                     item {
@@ -584,7 +584,7 @@ internal fun MerchantTransactionsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth(),
-        containerColor = Color.White,
+        containerColor = Panel,
         titleContentColor = Ink,
         textContentColor = Ink,
         title = {
@@ -623,7 +623,7 @@ internal fun MerchantTransactionsDialog(
                                 Text(
                                     "${txn.category} · ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(txn.transactionDate))}",
                                     color = Muted,
-                                    fontSize = 10.sp
+                                    fontSize = 11.sp
                                 )
                             }
                             Text(
@@ -633,7 +633,7 @@ internal fun MerchantTransactionsDialog(
                                 fontSize = 12.sp
                             )
                         }
-                        HorizontalDivider(color = Color(0xFFF0E6DF))
+                        HorizontalDivider(color = Hairline)
                     }
                     if (filtered.isEmpty()) item {
                         Text("No transactions in this date range.", color = Muted, modifier = Modifier.padding(12.dp))
@@ -648,7 +648,7 @@ internal fun MerchantTransactionsDialog(
         val state = rememberDatePickerState(initialSelectedDateMillis = fromDate)
         DatePickerDialog(
             onDismissRequest = { showFromPicker = false },
-            modifier = Modifier.background(Color.White, RoundedCornerShape(28.dp)),
+            modifier = Modifier.background(Panel, RoundedCornerShape(28.dp)),
             confirmButton = {
                 TextButton(onClick = {
                     fromDate = state.selectedDateMillis
@@ -657,7 +657,7 @@ internal fun MerchantTransactionsDialog(
             },
             dismissButton = { TextButton(onClick = { showFromPicker = false }) { Text("Cancel") } },
             colors = DatePickerDefaults.colors(
-                containerColor = Color.White,
+                containerColor = Panel,
                 titleContentColor = Ink,
                 headlineContentColor = Ink,
                 weekdayContentColor = Muted,
@@ -672,12 +672,12 @@ internal fun MerchantTransactionsDialog(
                 selectedDayContentColor = Color.White,
                 todayContentColor = Purple,
                 todayDateBorderColor = Purple,
-                dayInSelectionRangeContainerColor = Color(0xFFFFE9DC),
+                dayInSelectionRangeContainerColor = SoftTint,
                 dayInSelectionRangeContentColor = Ink,
-                dividerColor = Color(0xFFF0DCCB)
+                dividerColor = Hairline
             )
         ) { DatePicker(state, colors = DatePickerDefaults.colors(
-            containerColor = Color.White,
+            containerColor = Panel,
             titleContentColor = Ink,
             headlineContentColor = Ink,
             weekdayContentColor = Muted,
@@ -692,9 +692,9 @@ internal fun MerchantTransactionsDialog(
             selectedDayContentColor = Color.White,
             todayContentColor = Purple,
             todayDateBorderColor = Purple,
-            dayInSelectionRangeContainerColor = Color(0xFFFFE9DC),
+            dayInSelectionRangeContainerColor = SoftTint,
             dayInSelectionRangeContentColor = Ink,
-            dividerColor = Color(0xFFF0DCCB)
+            dividerColor = Hairline
         )) }
     }
 
@@ -702,7 +702,7 @@ internal fun MerchantTransactionsDialog(
         val state = rememberDatePickerState(initialSelectedDateMillis = toDate)
         DatePickerDialog(
             onDismissRequest = { showToPicker = false },
-            modifier = Modifier.background(Color.White, RoundedCornerShape(28.dp)),
+            modifier = Modifier.background(Panel, RoundedCornerShape(28.dp)),
             confirmButton = {
                 TextButton(onClick = {
                     toDate = state.selectedDateMillis
@@ -711,7 +711,7 @@ internal fun MerchantTransactionsDialog(
             },
             dismissButton = { TextButton(onClick = { showToPicker = false }) { Text("Cancel") } },
             colors = DatePickerDefaults.colors(
-                containerColor = Color.White,
+                containerColor = Panel,
                 titleContentColor = Ink,
                 headlineContentColor = Ink,
                 weekdayContentColor = Muted,
@@ -726,13 +726,13 @@ internal fun MerchantTransactionsDialog(
                 selectedDayContentColor = Color.White,
                 todayContentColor = Purple,
                 todayDateBorderColor = Purple,
-                dayInSelectionRangeContainerColor = Color(0xFFFFE9DC),
+                dayInSelectionRangeContainerColor = SoftTint,
                 dayInSelectionRangeContentColor = Ink,
-                dividerColor = Color(0xFFF0DCCB)
+                dividerColor = Hairline
             )
         ) {
             DatePicker(state, colors = DatePickerDefaults.colors(
-                containerColor = Color.White,
+                containerColor = Panel,
                 titleContentColor = Ink,
                 headlineContentColor = Ink,
                 weekdayContentColor = Muted,
@@ -747,9 +747,9 @@ internal fun MerchantTransactionsDialog(
                 selectedDayContentColor = Color.White,
                 todayContentColor = Purple,
                 todayDateBorderColor = Purple,
-                dayInSelectionRangeContainerColor = Color(0xFFFFE9DC),
+                dayInSelectionRangeContainerColor = SoftTint,
                 dayInSelectionRangeContentColor = Ink,
-                dividerColor = Color(0xFFF0DCCB)
+                dividerColor = Hairline
             ))
         }
     }

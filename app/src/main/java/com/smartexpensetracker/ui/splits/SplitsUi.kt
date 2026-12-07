@@ -38,21 +38,21 @@ import java.util.Locale
 // Shared pieces
 // ---------------------------------------------------------------------------------------------
 
-private val FieldAccent = Color(0xFFE85D32)
+private val FieldAccent: Color get() = Purple
 
 /** White-filled outlined field colours, the same as the transaction editor's amount field. */
 @Composable
 internal fun whiteFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = Color.White,
-    unfocusedContainerColor = Color.White,
-    disabledContainerColor = Color.White,
+    focusedContainerColor = Panel,
+    unfocusedContainerColor = Panel,
+    disabledContainerColor = Panel,
     focusedBorderColor = FieldAccent,
-    unfocusedBorderColor = Color(0xFFF0CDB4),
-    disabledBorderColor = Color(0xFFF3E2D6),
+    unfocusedBorderColor = Hairline,
+    disabledBorderColor = Hairline,
     focusedLabelColor = FieldAccent,
-    unfocusedLabelColor = Color(0xFF7A8495),
-    focusedTextColor = Color(0xFF182338),
-    unfocusedTextColor = Color(0xFF182338),
+    unfocusedLabelColor = Muted,
+    focusedTextColor = Ink,
+    unfocusedTextColor = Ink,
     cursorColor = FieldAccent
 )
 
@@ -84,7 +84,7 @@ internal fun SplitDropdown(
         ExposedDropdownMenu(
             expanded = expanded && enabled,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.background(Color.White).heightIn(max = 300.dp)
+            modifier = Modifier.background(Panel).heightIn(max = 300.dp)
         ) {
             if (unclosed.isEmpty()) {
                 DropdownMenuItem(text = { Text("No unclosed splits", color = Muted) }, onClick = { expanded = false }, enabled = false)
@@ -130,7 +130,7 @@ internal fun SplitEditorSection(
     onPersonShareChange: (Int, String) -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8))
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftTint)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -219,7 +219,7 @@ internal fun MemberDropdown(
             shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false },
-            modifier = Modifier.background(Color.White)) {
+            modifier = Modifier.background(Panel)) {
             DropdownMenuItem(text = { Text("Not specified", color = Muted) }, onClick = { onChoose(null); expanded = false })
             options.forEach { status ->
                 DropdownMenuItem(
@@ -251,7 +251,7 @@ internal fun SplitPaymentEditorSection(
     onChooseMember: (Long?) -> Unit = {}
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8))
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftTint)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -325,7 +325,7 @@ internal fun ChooseSplitDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(16.dp),
-        containerColor = Color.White,
+        containerColor = Panel,
         title = { Text("Add to split", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
         text = {
             if (ongoing.isEmpty()) {
@@ -363,7 +363,9 @@ internal fun LazyListScope.splitsSection(
     onAddSplit: () -> Unit,
     onOpenSplit: (SplitSummary) -> Unit,
     onAcceptSuggestion: (SplitSuggestion) -> Unit,
-    onDismissSuggestion: (SplitSuggestion) -> Unit
+    onDismissSuggestion: (SplitSuggestion) -> Unit,
+    settleUp: List<PersonBalance> = emptyList(),
+    onDeleteSplit: (SplitSummary) -> Unit = {}
 ) {
     item(key = "splits_header") {
         Row(
@@ -380,10 +382,11 @@ internal fun LazyListScope.splitsSection(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("Add Split", fontFamily = Poppins, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Add Split", fontFamily = LuxurySerif, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
+    if (settleUp.isNotEmpty()) item(key = "settle_up") { SettleUpCard(settleUp) }
     items(suggestions, key = { "split-suggestion-${it.transaction.id}" }) { suggestion ->
         SuggestionCard(suggestion, onAccept = { onAcceptSuggestion(suggestion) }, onDismiss = { onDismissSuggestion(suggestion) })
     }
@@ -399,7 +402,7 @@ internal fun LazyListScope.splitsSection(
         }
     }
     items(splits, key = { "split-${it.split.id}" }) { summary ->
-        SplitCard(summary, onClick = { onOpenSplit(summary) })
+        SplitCard(summary, onClick = { onOpenSplit(summary) }, onDelete = { onDeleteSplit(summary) })
     }
 }
 
@@ -407,7 +410,7 @@ internal fun LazyListScope.splitsSection(
 private fun SuggestionCard(suggestion: SplitSuggestion, onAccept: () -> Unit, onDismiss: () -> Unit) {
     val tx = suggestion.transaction
     val who = suggestion.member?.name ?: tx.receiver.ifBlank { tx.merchant }
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF6EE)), shape = RoundedCornerShape(14.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Green.copy(alpha = 0.12f)), shape = RoundedCornerShape(14.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Lightbulb, contentDescription = null, tint = Green, modifier = Modifier.size(18.dp))
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -422,8 +425,26 @@ private fun SuggestionCard(suggestion: SplitSuggestion, onAccept: () -> Unit, on
 }
 
 @Composable
-private fun SplitCard(summary: SplitSummary, onClick: () -> Unit) {
+private fun SplitCard(summary: SplitSummary, onClick: () -> Unit, onDelete: () -> Unit) {
     val split = summary.split
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = Panel,
+            title = { Text("Delete \"${split.name}\"?", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "The split, its people and its recorded payments are removed. Each spend in it gets its full " +
+                            "amount back, and linked payments count as income again.",
+                    color = Muted, fontFamily = LuxurySerif
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete", color = Coral) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = Panel),
         shape = RoundedCornerShape(16.dp),
@@ -436,27 +457,30 @@ private fun SplitCard(summary: SplitSummary, onClick: () -> Unit) {
                     Text(split.name, color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("₹${money(split.totalAmount)} total · your share ₹${money(summary.myShare)}",
-                        color = Muted, fontFamily = LuxurySerif, fontSize = 10.sp)
+                        color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
                 }
                 Text("${summary.paidPeople} of ${split.peopleCount}", color = Ink, fontFamily = LuxurySerif,
                     fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete split ${split.name}", tint = Coral, modifier = Modifier.size(18.dp))
+                }
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { summary.progress },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)),
                 color = if (summary.isSettled) Green else Coral,
-                trackColor = Color(0xFFF0E9E3)
+                trackColor = Hairline
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 if (summary.isSettled) "Settled · ₹${money(summary.collected)} collected"
                 else "₹${money(summary.collected)} of ₹${money(split.totalAmount)} collected",
-                color = if (summary.isSettled) Green else Muted, fontFamily = LuxurySerif, fontSize = 10.sp
+                color = if (summary.isSettled) Green else Muted, fontFamily = LuxurySerif, fontSize = 11.sp
             )
             val waiting = summary.unpaid.map { it.member.name }
             if (waiting.isNotEmpty()) {
-                Text("Waiting on ${waiting.joinToString(", ")}", color = Muted, fontFamily = LuxurySerif, fontSize = 10.sp,
+                Text("Waiting on ${waiting.joinToString(", ")}", color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -483,7 +507,7 @@ internal fun AddSplitPaymentDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(16.dp),
-        containerColor = Color.White,
+        containerColor = Panel,
         title = { Text("Add split payment", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
         text = {
             if (ongoing.isEmpty()) {
@@ -535,7 +559,8 @@ internal fun SplitDetailsDialog(
     allTransactions: List<ExpenseEntity>,
     onDismiss: () -> Unit,
     onRemovePayment: (SplitPaymentEntity) -> Unit,
-    onMarkPaid: (SplitMemberEntity) -> Unit
+    onMarkPaid: (SplitMemberEntity) -> Unit,
+    onEditPeople: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -565,7 +590,7 @@ internal fun SplitDetailsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(16.dp),
-        containerColor = Color.White,
+        containerColor = Panel,
         title = {
             Column {
                 Text(summary.split.name, fontFamily = LuxurySerif, fontWeight = FontWeight.Bold)
@@ -583,7 +608,7 @@ internal fun SplitDetailsDialog(
                         progress = { summary.progress },
                         modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)),
                         color = if (summary.isSettled) Green else Coral,
-                        trackColor = Color(0xFFF0E9E3)
+                        trackColor = Hairline
                     )
                 }
                 item { Text("People", color = Ink, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
@@ -660,6 +685,7 @@ internal fun SplitDetailsDialog(
                 }
             }
         },
+        dismissButton = { if (onEditPeople != null) TextButton(onClick = onEditPeople) { Text("Edit people") } },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = Coral) } }
     )
 }
@@ -692,7 +718,7 @@ internal fun SplitSpendsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(16.dp),
-        containerColor = Color.White,
+        containerColor = Panel,
         title = { Text("Split ${spends.size} spend${if (spends.size == 1) "" else "s"}", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -791,7 +817,7 @@ internal fun <T> WhiteDropdownField(
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled, onDismissRequest = { expanded = false },
-            modifier = Modifier.background(Color.White).heightIn(max = 300.dp)
+            modifier = Modifier.background(Panel).heightIn(max = 300.dp)
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
@@ -802,3 +828,138 @@ internal fun <T> WhiteDropdownField(
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Who owes you, across splits
+// ---------------------------------------------------------------------------------------------
+
+/** One line per person with what they owe across every unclosed split, and a reminder button. */
+@Composable
+private fun SettleUpCard(people: List<PersonBalance>) {
+    val context = LocalContext.current
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Who owes you", color = Ink, fontFamily = LuxurySerif, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("Unpaid shares across all open splits", color = Muted, fontFamily = LuxurySerif, fontSize = 12.sp)
+            people.forEach { person ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(person.name, color = Ink, fontFamily = LuxurySerif, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(
+                            person.items.joinToString(", ") { it.first.split.name },
+                            color = Muted, fontFamily = LuxurySerif, fontSize = 12.sp, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                    Text("₹${money(person.owed)}", color = Coral, fontFamily = LuxurySerif, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    IconButton(onClick = { shareSettleUpReminder(context, person) }) {
+                        Icon(Icons.Default.Share, contentDescription = "Send a reminder to ${person.name}", tint = Purple)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One reminder covering every split the person still owes for. */
+internal fun shareSettleUpReminder(context: android.content.Context, person: PersonBalance) {
+    val first = person.name.substringBefore(' ').takeIf { !person.name.startsWith("Person ") && !person.name.contains(" · ") }
+    val text = buildString {
+        append(if (first != null) "Hi $first, " else "Hi, ")
+        append("a quick reminder: you owe ₹${money(person.owed)}")
+        if (person.items.size == 1) append(" for ${person.items.first().first.split.name}.")
+        else {
+            append(" across ${person.items.size} splits:")
+            person.items.forEach { (s, m) -> append("\n• ${s.split.name}: ₹${money(m.member.share - m.paidAmount)}") }
+        }
+        append("\nThanks!")
+    }
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(send, "Send reminder").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Editing who is in a split
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Changes the people in a split and their shares; the bill stays the same. The shares must add up
+ * to the bill. Equal shares are worked out for you unless "Unequal shares" is on.
+ */
+@Composable
+internal fun EditSplitPeopleDialog(summary: SplitSummary, onDismiss: () -> Unit, onSave: (List<MemberDraft>) -> Unit) {
+    val total = summary.split.totalAmount
+    val start = summary.members.map { it.member }
+    val names = remember { mutableStateListOf(*start.map { it.name }.toTypedArray()) }
+    val shares = remember { mutableStateListOf(*start.map { plainMoney(it.share) }.toTypedArray()) }
+    var unequal by remember { mutableStateOf(start.map { it.share }.distinct().size > 1) }
+
+    fun resize(count: Int) {
+        while (names.size < count) { names.add("Person ${names.size + 1}"); shares.add("") }
+        while (names.size > count) { names.removeAt(names.lastIndex); shares.removeAt(shares.lastIndex) }
+    }
+    val equal = equalMemberDrafts(total, names.size)
+    val drafts = names.mapIndexed { i, n ->
+        MemberDraft(n.trim().ifBlank { if (i == 0) "You" else "Person ${i + 1}" }, if (unequal) shares[i].toDoubleOrNull() ?: -1.0 else equal[i].share)
+    }
+    val sum = drafts.sumOf { it.share }
+    val valid = drafts.all { it.share >= 0 } && kotlin.math.abs(sum - total) <= 0.05
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp),
+        containerColor = Panel,
+        title = { Text("People in ${summary.split.name}", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScrollIfLong(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Bill ₹${money(total)}", color = Muted, fontFamily = LuxurySerif, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("People", color = Ink, fontFamily = LuxurySerif, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    IconButton(enabled = names.size > 2, onClick = { resize(names.size - 1) }) {
+                        Icon(Icons.Default.Remove, contentDescription = "One person fewer", tint = Purple)
+                    }
+                    Text(names.size.toString(), color = Ink, fontFamily = LuxurySerif, fontSize = 16.sp)
+                    IconButton(enabled = names.size < 20, onClick = { resize(names.size + 1) }) {
+                        Icon(Icons.Default.Add, contentDescription = "One person more", tint = Purple)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Unequal shares", color = Ink, fontFamily = LuxurySerif, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = unequal, onCheckedChange = { on ->
+                        unequal = on
+                        if (on) equal.forEachIndexed { i, d -> shares[i] = plainMoney(d.share) }
+                    })
+                }
+                names.indices.forEach { i ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = names[i], onValueChange = { names[i] = it }, singleLine = true,
+                            label = { Text(if (i == 0) "You" else "Person ${i + 1}") },
+                            modifier = Modifier.weight(1.4f), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+                        )
+                        OutlinedTextField(
+                            value = if (unequal) shares[i] else plainMoney(equal[i].share),
+                            onValueChange = { shares[i] = it.filter { c -> c.isDigit() || c == '.' } },
+                            enabled = unequal, singleLine = true, label = { Text("Share ₹") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+                        )
+                    }
+                }
+                if (!valid) {
+                    Text("Shares add up to ₹${money(sum.coerceAtLeast(0.0))}; they must add up to ₹${money(total)}.",
+                        color = Coral, fontFamily = LuxurySerif, fontSize = 12.sp)
+                }
+                Text("Your share sets what each spend in this split counts for you. Someone removed keeps their payments, without a name.",
+                    color = Muted, fontFamily = LuxurySerif, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(enabled = valid, onClick = { onSave(drafts) }) { Text("Save", color = Coral) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+private fun plainMoney(value: Double): String = money(value).replace(",", "")

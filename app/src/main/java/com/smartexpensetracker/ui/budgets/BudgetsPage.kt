@@ -46,11 +46,11 @@ internal fun BudgetsPage(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                        disabledContainerColor = Color.White,
+                        focusedContainerColor = Panel,
+                        unfocusedContainerColor = Panel,
+                        disabledContainerColor = Panel,
                         focusedBorderColor = Color(0xFFE85D32),
-                        unfocusedBorderColor = Color(0xFFF0CDB4),
+                        unfocusedBorderColor = Hairline,
                         focusedLabelColor = Color(0xFFE85D32),
                         unfocusedLabelColor = Muted,
                         focusedTextColor = Ink,
@@ -68,11 +68,11 @@ internal fun BudgetsPage(
                         modifier = Modifier.menuAnchor(type = MenuAnchorType.PrimaryNotEditable, enabled = true).fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White,
-                            disabledContainerColor = Color.White,
+                            focusedContainerColor = Panel,
+                            unfocusedContainerColor = Panel,
+                            disabledContainerColor = Panel,
                             focusedBorderColor = Color(0xFFE85D32),
-                            unfocusedBorderColor = Color(0xFFF0CDB4),
+                            unfocusedBorderColor = Hairline,
                             focusedLabelColor = Color(0xFFE85D32),
                             unfocusedLabelColor = Muted,
                             focusedTextColor = Ink,
@@ -83,7 +83,7 @@ internal fun BudgetsPage(
                     ExposedDropdownMenu(
                         expanded = expanded,
                         onDismissRequest = { expanded = false },
-                        modifier = Modifier.background(Color.White)
+                        modifier = Modifier.background(Panel)
                     ) {
                         (listOf("Overall") + categories).forEach { option ->
                             DropdownMenuItem(

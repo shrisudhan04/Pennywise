@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppTheme.load(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         vm = ViewModelProvider(this)[AppViewModel::class.java]
@@ -59,6 +60,15 @@ class MainActivity : ComponentActivity() {
             Automation.runAll(applicationContext, vm.db)
         }
         setContent {
+            // Status and navigation bar icons follow the app's light or dark choice.
+            val dark = AppTheme.dark
+            androidx.compose.runtime.LaunchedEffect(dark) {
+                val transparent = android.graphics.Color.TRANSPARENT
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(transparent) else androidx.activity.SystemBarStyle.light(transparent, transparent),
+                    navigationBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(transparent) else androidx.activity.SystemBarStyle.light(transparent, transparent)
+                )
+            }
             PennywiseTheme {
                 CompositionLocalProvider(LocalRippleConfiguration provides null) {
                     if (locked) LockScreen(onUnlock = ::unlock) else TrackerApp(vm, this)

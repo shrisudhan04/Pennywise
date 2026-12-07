@@ -22,6 +22,10 @@ internal data class CategoryVisual(
 )
 
 internal fun categoryVisual(category: String, isIncome: Boolean = false): CategoryVisual {
+    // A category the user added keeps the icon and colour they chose.
+    if (!isIncome) com.smartexpensetracker.data.CustomCategories.find(category)?.let { custom ->
+        return CategoryVisual(categoryIcon(custom.icon), Color(custom.color))
+    }
     val categoryLower = category.lowercase(Locale.getDefault())
     val tint = when {
         isIncome -> Color(0xFF258A55)
@@ -75,3 +79,32 @@ internal fun CategoryIconBadge(
     }
 }
 
+
+/** Icons a custom category can use, by the key stored in the database. */
+internal val categoryIconChoices: List<Pair<String, ImageVector>> = listOf(
+    "Label" to Icons.Default.Label,
+    "Pets" to Icons.Default.Pets,
+    "Fitness" to Icons.Default.FitnessCenter,
+    "Coffee" to Icons.Default.LocalCafe,
+    "Gift" to Icons.Default.CardGiftcard,
+    "Kids" to Icons.Default.ChildCare,
+    "Fuel" to Icons.Default.LocalGasStation,
+    "Phone" to Icons.Default.PhoneAndroid,
+    "Beauty" to Icons.Default.Spa,
+    "Charity" to Icons.Default.VolunteerActivism,
+    "Savings" to Icons.Default.Savings,
+    "Work" to Icons.Default.Work,
+    "Flight" to Icons.Default.Flight,
+    "Music" to Icons.Default.MusicNote,
+    "Sports" to Icons.Default.SportsSoccer,
+    "Tools" to Icons.Default.Build
+)
+
+internal fun categoryIcon(key: String): ImageVector =
+    categoryIconChoices.firstOrNull { it.first == key }?.second ?: Icons.Default.Label
+
+/** Colours a custom category can use (ARGB). */
+internal val categoryColorChoices: List<Long> = listOf(
+    0xFFE66A3C, 0xFF3979C8, 0xFF8063C9, 0xFF398AAB, 0xFFD65C72,
+    0xFF39966A, 0xFFB47A42, 0xFFB05C9B, 0xFFE0A13A, 0xFF6D78A0
+)

@@ -276,6 +276,29 @@ interface SplitDao {
         if (restoreAmount) setTransactionAmount(transactionId, bill.fullAmount)
     }
 
+    /**
+     * Changes who is in a split and their shares; the bill stays the same. Each spend's amount is
+     * set again to the user's new part. People are updated by position, so payment links stay.
+     */
+    @Transaction
+    suspend fun updatePeople(splitId: Long, members: List<MemberDraft>) {
+        val split = getSplit(splitId) ?: return
+        updateSplit(split.copy(peopleCount = members.size))
+        val saved = membersOf(splitId)
+        members.forEachIndexed { i, draft ->
+            val row = SplitMemberEntity(splitId = splitId, name = draft.name, share = draft.share, isMe = i == 0, position = i)
+            val old = saved.getOrNull(i)
+            if (old == null) insertMember(row) else updateMember(row.copy(id = old.id))
+        }
+        saved.drop(members.size).forEach {
+            unlinkMember(it.id)
+            deleteMember(it.id)
+        }
+        val mine = members.first().share
+        val bills = billsOf(splitId).ifEmpty { listOf(SplitBillEntity(splitId = splitId, transactionId = split.transactionId, fullAmount = split.totalAmount)) }
+        bills.forEach { setTransactionAmount(it.transactionId, myPartOf(it.fullAmount, mine, split.totalAmount)) }
+    }
+
     /** IGNORE: a transaction can pay into one split only (unique transactionId); returns -1 if already linked. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPayment(payment: SplitPaymentEntity): Long

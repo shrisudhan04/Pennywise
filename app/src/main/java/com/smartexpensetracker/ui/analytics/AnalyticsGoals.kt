@@ -1,59 +1,9 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
-
 package com.smartexpensetracker.ui.analytics
 
-import android.content.Context
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.core.content.edit
-import org.json.JSONArray
-import org.json.JSONObject
+import com.smartexpensetracker.data.GoalEntity
 
-internal data class AnalyticsGoal(
-    val id: String,
-    val category: String,
-    val amount: Double,
-    val cadence: String
-)
-
-internal const val ANALYTICS_GOALS_PREFS = "pennywise_analytics_goals"
-internal const val ANALYTICS_GOALS_KEY = "goals_json"
-
-internal fun loadAnalyticsGoals(context: Context): List<AnalyticsGoal> {
-    return try {
-        val raw = context.getSharedPreferences(ANALYTICS_GOALS_PREFS, Context.MODE_PRIVATE)
-            .getString(ANALYTICS_GOALS_KEY, "[]") ?: "[]"
-        val array = JSONArray(raw)
-        (0 until array.length()).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
-            val amount = item.optDouble("amount", 0.0)
-            if (amount <= 0.0) null else AnalyticsGoal(
-                id = item.optString("id"),
-                category = item.optString("category", "Other"),
-                amount = amount,
-                cadence = item.optString("cadence", "Monthly")
-            )
-        }
-    } catch (_: Exception) {
-        emptyList()
-    }
-}
-
-internal fun saveAnalyticsGoals(context: Context, goals: List<AnalyticsGoal>) {
-    val array = JSONArray()
-    goals.forEach { goal ->
-        array.put(JSONObject().apply {
-            put("id", goal.id)
-            put("category", goal.category)
-            put("amount", goal.amount)
-            put("cadence", goal.cadence)
-        })
-    }
-    context.getSharedPreferences(ANALYTICS_GOALS_PREFS, Context.MODE_PRIVATE)
-        .edit().putString(ANALYTICS_GOALS_KEY, array.toString()).apply()
-}
+/** A spending goal; stored in the database (table "goals") since version 6. */
+internal typealias AnalyticsGoal = GoalEntity
 
 internal fun analyticsGoalRange(cadence: String, now: Long = System.currentTimeMillis()): Pair<Long, Long> {
     val start = java.util.Calendar.getInstance().apply {

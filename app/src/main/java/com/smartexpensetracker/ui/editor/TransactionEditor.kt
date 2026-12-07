@@ -189,7 +189,7 @@ internal fun GoalProgressSection(goals: List<GoalProgress>) {
     goals.forEach { goal ->
         val over = goal.spent > goal.limit
         Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8))
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftTint)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -204,7 +204,7 @@ internal fun GoalProgressSection(goals: List<GoalProgress>) {
                 progress = { (goal.spent / goal.limit).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)),
                 color = if (over) Coral else Green,
-                trackColor = Color(0xFFF0E9E3)
+                trackColor = Hairline
             )
             Text(
                 if (over) "Over the goal by ₹${com.smartexpensetracker.util.money(goal.spent - goal.limit)} with this spend"
@@ -321,23 +321,25 @@ internal fun TransactionEditorDialog(
     onSave: () -> Unit,
     onRemoveLinkedPayment: (Long) -> Unit,
     goalProgress: List<GoalProgress> = emptyList(),
-    onRemoveFromSplit: (Long) -> Unit = {}
+    onRemoveFromSplit: (Long) -> Unit = {},
+    /** Opens "Edit people" for the split this spend is in (given the transaction id). */
+    onEditSplitPeople: (Long) -> Unit = {}
 ) = with(state) {
         // Set when the transaction being edited is a repayment linked to a split.
         val editorLinkedPayment = editingId?.let { id -> splitPayments.firstOrNull { it.transactionId == id } }
         AlertDialog(
             onDismissRequest = { visible = false },
             shape = RoundedCornerShape(18.dp),
-            containerColor = Color.White,
-            titleContentColor = Color(0xFF0B1F3A),
-            textContentColor = Color(0xFF202235),
+            containerColor = Panel,
+            titleContentColor = Ink,
+            textContentColor = Ink,
             title = {
                 Text(
                     text = if (editingId == null) "Add transaction" else "Edit transaction",
                     fontFamily = LuxurySerif,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
-                    color = Color(0xFF0B1F3A)
+                    color = Ink
                 )
             },
             text = {
@@ -360,15 +362,15 @@ internal fun TransactionEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White,
-                            disabledContainerColor = Color.White,
+                            focusedContainerColor = Panel,
+                            unfocusedContainerColor = Panel,
+                            disabledContainerColor = Panel,
                             focusedBorderColor = Color(0xFFE85D32),
-                            unfocusedBorderColor = Color(0xFFF0CDB4),
+                            unfocusedBorderColor = Hairline,
                             focusedLabelColor = Color(0xFFE85D32),
-                            unfocusedLabelColor = Color(0xFF7A8495),
-                            focusedTextColor = Color(0xFF182338),
-                            unfocusedTextColor = Color(0xFF182338),
+                            unfocusedLabelColor = Muted,
+                            focusedTextColor = Ink,
+                            unfocusedTextColor = Ink,
                             cursorColor = Color(0xFFE85D32)
                         )
                     )
@@ -384,19 +386,19 @@ internal fun TransactionEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White,
-                            disabledContainerColor = Color.White,
+                            focusedContainerColor = Panel,
+                            unfocusedContainerColor = Panel,
+                            disabledContainerColor = Panel,
                             focusedBorderColor = Color(0xFFE85D32),
-                            unfocusedBorderColor = Color(0xFFF0CDB4),
+                            unfocusedBorderColor = Hairline,
                             focusedLabelColor = Color(0xFFE85D32),
-                            unfocusedLabelColor = Color(0xFF7A8495),
-                            focusedTextColor = Color(0xFF182338),
-                            unfocusedTextColor = Color(0xFF182338),
+                            unfocusedLabelColor = Muted,
+                            focusedTextColor = Ink,
+                            unfocusedTextColor = Ink,
                             cursorColor = Color(0xFFE85D32)
                         )
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftTint).padding(horizontal = 8.dp, vertical = 4.dp)) {
                         Checkbox(checked = isMerchant, onCheckedChange = { isMerchant = it; isMerchantTouched = true })
                         Column {
                             Text("Is merchant", color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -404,7 +406,7 @@ internal fun TransactionEditorDialog(
                         }
                     }
                     if (editingId != null && originalSenderForRule.isNotBlank() && originalMerchantForRule.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftTint).padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Checkbox(
                                 checked = rememberMerchantRule,
                                 onCheckedChange = { rememberMerchantRule = it }
@@ -421,20 +423,20 @@ internal fun TransactionEditorDialog(
                                     "Expense",
                                     fontFamily = LuxurySerif,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (transactionType == "EXPENSE") Color.White else Color(0xFF0B1F3A)
+                                    color = if (transactionType == "EXPENSE") Color.White else Ink
                                 )
                             },
                             shape = RoundedCornerShape(12.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = Color(0xFFE85D32),
                                 selectedLabelColor = Color.White,
-                                containerColor = Color.White,
-                                labelColor = Color(0xFF0B1F3A)
+                                containerColor = Panel,
+                                labelColor = Ink
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = transactionType == "EXPENSE",
-                                borderColor = Color(0xFFF0CDB4),
+                                borderColor = Hairline,
                                 selectedBorderColor = Color(0xFFE85D32)
                             )
                         )
@@ -446,20 +448,20 @@ internal fun TransactionEditorDialog(
                                     "Income",
                                     fontFamily = LuxurySerif,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (transactionType == "INCOME") Color.White else Color(0xFF0B1F3A)
+                                    color = if (transactionType == "INCOME") Color.White else Ink
                                 )
                             },
                             shape = RoundedCornerShape(12.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = Color(0xFFE85D32),
                                 selectedLabelColor = Color.White,
-                                containerColor = Color.White,
-                                labelColor = Color(0xFF0B1F3A)
+                                containerColor = Panel,
+                                labelColor = Ink
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = transactionType == "INCOME",
-                                borderColor = Color(0xFFF0CDB4),
+                                borderColor = Hairline,
                                 selectedBorderColor = Color(0xFFE85D32)
                             )
                         )
@@ -468,8 +470,8 @@ internal fun TransactionEditorDialog(
                     var categoryInput by remember { mutableStateOf(category) }
                     val categoryFocusRequester = remember { FocusRequester() }
                     val categoryKeyboardController = LocalSoftwareKeyboardController.current
-                    val paleViolet = Color(0xFFFFF1E6)
-                    val selectedViolet = Color(0xFFFFE5D2)
+                    val paleViolet = SoftTint
+                    val selectedViolet = SoftTint
                     val violetAccent = Color(0xFFE85D32)
 
                     // The category input itself is searchable; no separate search bar is shown.
@@ -533,9 +535,9 @@ internal fun TransactionEditorDialog(
                                 }
                             },
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color.White,
-                                unfocusedContainerColor = Color.White,
-                                disabledContainerColor = Color.White,
+                                focusedContainerColor = Panel,
+                                unfocusedContainerColor = Panel,
+                                disabledContainerColor = Panel,
                                 focusedBorderColor = violetAccent,
                                 unfocusedBorderColor = Color(0xFFD8D1EA),
                                 focusedLabelColor = violetAccent,
@@ -570,7 +572,7 @@ internal fun TransactionEditorDialog(
                             modifier = Modifier
                                 .exposedDropdownSize(matchTextFieldWidth = true)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White)
+                                .background(Panel)
                                 .heightIn(max = 300.dp)
                                 .padding(5.dp)
                         ) {
@@ -622,7 +624,7 @@ internal fun TransactionEditorDialog(
                                         .fillMaxWidth()
                                         .padding(horizontal = 4.dp, vertical = 3.dp)
                                         .clip(RoundedCornerShape(9.dp))
-                                        .background(Color(0xFFFFE9D8))
+                                        .background(SoftTint)
                                         .clickable {
                                             category = typedCategory
                                             categoryInput = typedCategory
@@ -652,7 +654,7 @@ internal fun TransactionEditorDialog(
                     }
                     GoalProgressSection(goalProgress)
                     if (editingId != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftTint).padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Checkbox(
                                 checked = applyCategoryToAll,
                                 onCheckedChange = { applyCategoryToAll = it }
@@ -674,7 +676,7 @@ internal fun TransactionEditorDialog(
                         val parent = splitSummaries.firstOrNull { it.split.id == editorLinkedPayment.splitId }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8)).padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftTint).padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text("Payment for split \"${parent?.split?.name ?: "Split"}\"", color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -687,13 +689,14 @@ internal fun TransactionEditorDialog(
                     } else if (splitLocked) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8)).padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftTint).padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text("In split \"$lockedSplitName\"", color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Text("One of $lockedSpendCount spends · full amount ₹${com.smartexpensetracker.util.money(lockedFullAmount)}",
                                     color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
                             }
+                            TextButton(onClick = { editingId?.let(onEditSplitPeople) }) { Text("People", color = Purple, fontFamily = LuxurySerif) }
                             TextButton(onClick = { editingId?.let(onRemoveFromSplit) }) { Text("Remove", color = Coral, fontFamily = LuxurySerif) }
                         }
                     } else if (transactionType == "EXPENSE") {
@@ -730,7 +733,7 @@ internal fun TransactionEditorDialog(
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
-                    Text("Cancel", fontFamily = LuxurySerif, fontWeight = FontWeight.Medium, color = Color(0xFF806F63))
+                    Text("Cancel", fontFamily = LuxurySerif, fontWeight = FontWeight.Medium, color = Muted)
                 }
             }
         )

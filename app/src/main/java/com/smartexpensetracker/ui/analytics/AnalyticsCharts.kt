@@ -53,9 +53,9 @@ internal fun PennywiseDonutChart(values: List<Double>, colors: List<Color>, anim
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("CATEGORIES", color = Muted, fontFamily = Poppins, fontSize = 9.sp, letterSpacing = 1.sp)
+            Text("CATEGORIES", color = Muted, fontFamily = Poppins, fontSize = 11.sp, letterSpacing = 1.sp)
             AnimatedAnalyticsCount(values.size, animationKey)
-            Text("tracked", color = Muted, fontFamily = Poppins, fontSize = 10.sp)
+            Text("tracked", color = Muted, fontFamily = Poppins, fontSize = 11.sp)
         }
     }
 }
@@ -129,7 +129,7 @@ internal fun AnalyticsSummaryCard(label1: String, value1: Double, label2: String
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf(Triple(label1, value1, Green), Triple(label2, value2, Coral), Triple(label3, value3, Purple)).forEach { (label, value, color) ->
                 Column(Modifier.weight(1f)) {
-                    Text(label, color = Muted, fontFamily = Poppins, fontSize = 10.sp)
+                    Text(label, color = Muted, fontFamily = Poppins, fontSize = 11.sp)
                     val animated = remember(label) { androidx.compose.animation.core.Animatable(0f) }
                     androidx.compose.runtime.LaunchedEffect(label, value) {
                         animated.snapTo(0f)
@@ -164,8 +164,8 @@ internal fun AnalyticsTrendChart(items: List<ExpenseEntity>, animationKey: Strin
                 val animatedBarHeight = barAnimation.value.dp
                 AnimatedAnalyticsCompactNumber(value / 1000.0, animationKey, color = Muted)
                 Spacer(Modifier.height(5.dp))
-                Box(Modifier.fillMaxWidth(0.68f).height(animatedBarHeight).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)).background(if (value > 0) Purple else Color(0xFFF0E9E3)))
-                Spacer(Modifier.height(7.dp)); Text(label, color = Muted, fontFamily = Poppins, fontSize = 9.sp)
+                Box(Modifier.fillMaxWidth(0.68f).height(animatedBarHeight).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)).background(if (value > 0) Purple else Hairline))
+                Spacer(Modifier.height(7.dp)); Text(label, color = Muted, fontFamily = Poppins, fontSize = 11.sp)
             }
         }
     }

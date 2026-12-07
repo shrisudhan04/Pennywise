@@ -1,0 +1,8 @@
+# Startup profile: ahead-of-time compile the app's own code at install, so the first launch and
+# first scroll do not wait for the JIT. Compose and AndroidX bring their own profiles.
+# (Hand-written; generate a measured one with the Baseline Profile Gradle plugin when online.)
+HSPLcom/smartexpensetracker/MainActivity;->**(**)**
+HSPLcom/smartexpensetracker/ui/**;->**(**)**
+HSPLcom/smartexpensetracker/data/**;->**(**)**
+HSPLcom/smartexpensetracker/util/**;->**(**)**
+Lcom/smartexpensetracker/**;

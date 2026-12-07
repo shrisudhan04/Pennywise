@@ -34,16 +34,21 @@ internal fun TransactionRow(
 ) {
     val strike = if (struckOut) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
     val isIncome = item.transactionType == "INCOME"
-    val visual = categoryVisual(item.category, isIncome)
+    val visual = remember(item.category, isIncome) { categoryVisual(item.category, isIncome) }
     val accent = visual.tint
     val icon = visual.icon
-    val timeLabel = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(item.transactionDate))
-    val merchant = item.receiver.ifBlank { item.merchant.ifBlank { item.bankName.ifBlank { "Transaction" } } }
-    val detail = buildString {
-        append(timeLabel)
-        if (item.category.isNotBlank()) append("  ·  ").append(item.category)
-        if (!tag.isNullOrBlank()) append("  ·  ").append(tag)
+    // Text is built once per row and kept while it scrolls, not rebuilt on every frame it is drawn.
+    val merchant = remember(item.receiver, item.merchant, item.bankName) {
+        item.receiver.ifBlank { item.merchant.ifBlank { item.bankName.ifBlank { "Transaction" } } }
     }
+    val detail = remember(item.transactionDate, item.category, tag) {
+        buildString {
+            append(RowTimeFormat.format(Date(item.transactionDate)))
+            if (item.category.isNotBlank()) append("  ·  ").append(item.category)
+            if (!tag.isNullOrBlank()) append("  ·  ").append(tag)
+        }
+    }
+    val amountText = remember(item.amount, isIncome) { (if (isIncome) "+ " else "− ") + "₹${money(item.amount)}" }
 
     Row(
         modifier = Modifier
@@ -68,25 +73,28 @@ internal fun TransactionRow(
             Text(
                 merchant,
                 fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp,
-                fontWeight = FontWeight.SemiBold, color = if (struckOut) Color(0xFF9A9A9A) else Color(0xFF171717),
+                fontWeight = FontWeight.SemiBold, color = if (struckOut) Muted else Ink,
                 textDecoration = strike,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             Text(
                 detail,
                 fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp,
-                fontWeight = FontWeight.Normal, color = Color(0xFF858585),
+                fontWeight = FontWeight.Normal, color = Muted,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
         Text(
-            text = (if (isIncome) "+ " else "− ") + "₹${money(item.amount)}",
+            text = amountText,
             fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp,
             fontWeight = FontWeight.Medium,
-            color = if (struckOut) Color(0xFF9A9A9A) else if (isIncome) Green else Coral,
+            color = if (struckOut) Muted else if (isIncome) Green else Coral,
             textDecoration = strike,
             maxLines = 1
         )
     }
 }
 
+
+/** One formatter for every row (rows are composed on the main thread only). */
+private val RowTimeFormat = SimpleDateFormat("hh:mm a", Locale.getDefault())

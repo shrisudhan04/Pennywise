@@ -24,9 +24,30 @@ internal fun SettingsPage(
     onBackup: () -> Unit,
     onRestore: () -> Unit,
     appLock: Boolean,
-    onAppLock: (Boolean) -> Unit
+    onAppLock: (Boolean) -> Unit,
+    theme: String = "System",
+    onTheme: (String) -> Unit = {}
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Appearance", color = Ink, fontWeight = FontWeight.Bold)
+                Text("System follows your phone's dark mode setting.", color = Muted, fontSize = 12.sp)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    com.smartexpensetracker.ui.theme.AppTheme.modes.forEachIndexed { i, mode ->
+                        SegmentedButton(
+                            selected = theme == mode,
+                            onClick = { onTheme(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(i, com.smartexpensetracker.ui.theme.AppTheme.modes.size),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = Purple, activeContentColor = androidx.compose.ui.graphics.Color.White,
+                                inactiveContainerColor = Panel, inactiveContentColor = Ink
+                            )
+                        ) { Text(mode) }
+                    }
+                }
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Security", color = Ink, fontWeight = FontWeight.Bold)

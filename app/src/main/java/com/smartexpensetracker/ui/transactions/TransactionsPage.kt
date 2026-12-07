@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -49,7 +50,8 @@ internal fun TransactionsPage(
     search: String,
     context: Context,
     onSearch: (String) -> Unit,
-    onDelete: (Long) -> Unit,
+    /** Deletes these transactions (the app then offers Undo). */
+    onDelete: (List<Long>) -> Unit,
     onDeleteAll: () -> Unit,
     onEdit: (ExpenseEntity) -> Unit,
     splits: List<SplitSummary> = emptyList(),
@@ -127,7 +129,9 @@ internal fun TransactionsPage(
     }
     val transactionsForFilters = databaseRows ?: if (wholeHistory) items else currentMonthTransactions
 
-    val filtered: List<ExpenseEntity> = transactionsForFilters
+    // Remembered: recomputed only when the rows or a filter change, not on every redraw.
+    val filtered: List<ExpenseEntity> = remember(transactionsForFilters, search, quickCategory, filterCategory, filterType, filterFromDate, filterToDate) {
+      transactionsForFilters
         .filter { txn ->
             val query = search.trim()
             query.isEmpty() ||
@@ -151,6 +155,19 @@ internal fun TransactionsPage(
                     (toExclusive == null || txn.transactionDate < toExclusive)
         }
         .sortedByDescending { it.transactionDate }
+    }
+    // Paging: the list is built PAGE_SIZE rows at a time and grows as you near the end. Totals
+    // and "Select all" still cover every matching transaction.
+    val listState = rememberLazyListState()
+    var shownCount by remember(filtered) { mutableIntStateOf(PAGE_SIZE) }
+    val shown = remember(filtered, shownCount) { if (filtered.size <= shownCount) filtered else filtered.take(shownCount) }
+    val dayGroups = remember(shown, splitPaymentTransactionIds) { groupByDay(shown, splitPaymentTransactionIds) }
+    LaunchedEffect(listState, filtered) {
+        snapshotFlow { listState.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) to it.totalItemsCount } }
+            .collect { (last, total) ->
+                if (total > 0 && last >= total - 15 && shownCount < filtered.size) shownCount += PAGE_SIZE
+            }
+    }
 
     // The default view shows the current month. Explicit date selections can
     // expand the list to earlier months; all other filters still apply together.
@@ -162,7 +179,7 @@ internal fun TransactionsPage(
             filterToDate == null
 
     // Totals leave out repayments linked to a split; the list still shows them, struck out.
-    val dashboardTransactions = filtered.filter { it.id !in splitPaymentTransactionIds }
+    val dashboardTransactions = remember(filtered, splitPaymentTransactionIds) { filtered.filter { it.id !in splitPaymentTransactionIds } }
 
     val filteredExpenseTotal = dashboardTransactions
         .filter { it.transactionType.equals("EXPENSE", ignoreCase = true) }
@@ -176,6 +193,7 @@ internal fun TransactionsPage(
     val filteredTransactionCount = dashboardTransactions.size
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             // Warm pale-orange canvas for the Finora-inspired Transactions screen.
@@ -195,7 +213,7 @@ internal fun TransactionsPage(
                         fontSize = 29.sp,
                         lineHeight = 35.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF171717)
+                        color = Ink
                     )
                     if (!selectionMode) {
                         Text(
@@ -204,7 +222,7 @@ internal fun TransactionsPage(
                             fontSize = 12.sp,
                             lineHeight = 15.sp,
                             fontWeight = FontWeight.Normal,
-                            color = Color(0xFF777777)
+                            color = Muted
                         )
                     }
                 }
@@ -217,26 +235,26 @@ internal fun TransactionsPage(
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             onClick = { showSearch = !showSearch; if (!showSearch) onSearch("") },
-                            shape = RoundedCornerShape(12.dp), color = Color.White
+                            shape = RoundedCornerShape(12.dp), color = Panel
                         ) {
                             Icon(
                                 Icons.Default.Search, contentDescription = "Search transactions",
-                                tint = Color(0xFF222222), modifier = Modifier.padding(10.dp).size(19.dp)
+                                tint = Ink, modifier = Modifier.padding(10.dp).size(19.dp)
                             )
                         }
                         Surface(
                             onClick = { showFilterSheet = true },
-                            shape = RoundedCornerShape(12.dp), color = Color.White
+                            shape = RoundedCornerShape(12.dp), color = Panel
                         ) {
                             Icon(
                                 Icons.Default.FilterList, contentDescription = "Filter transactions",
-                                tint = Color(0xFF222222), modifier = Modifier.padding(10.dp).size(19.dp)
+                                tint = Ink, modifier = Modifier.padding(10.dp).size(19.dp)
                             )
                         }
                         Box {
                             Surface(
                                 onClick = { showMoreMenu = true },
-                                shape = RoundedCornerShape(12.dp), color = Color.White
+                                shape = RoundedCornerShape(12.dp), color = Panel
                             ) {
                                 Icon(
                                     Icons.Default.MoreVert, contentDescription = "More actions",
@@ -247,8 +265,8 @@ internal fun TransactionsPage(
                                 expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false },
                                 modifier = Modifier
-                                    .background(Color.White, RoundedCornerShape(12.dp))
-                                    .border(1.dp, Color(0xFFF0DCCB), RoundedCornerShape(12.dp))
+                                    .background(Panel, RoundedCornerShape(12.dp))
+                                    .border(1.dp, Hairline, RoundedCornerShape(12.dp))
                             ) {
                                 DropdownMenuItem(
                                     text = { Text("Test notification", fontFamily = LuxurySerif, fontSize = 14.sp) },
@@ -328,10 +346,10 @@ internal fun TransactionsPage(
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                         .height(43.dp).clip(RoundedCornerShape(12.dp))
-                        .background(Color.White).padding(horizontal = 12.dp),
+                        .background(Panel).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF777777), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Search, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) {
                         if (search.isEmpty()) Text("Search transactions", color = Color(0xFF929292), fontFamily = LuxurySerif, fontSize = 13.sp)
@@ -344,7 +362,7 @@ internal fun TransactionsPage(
                     }
                     if (search.isNotEmpty()) {
                         IconButton(onClick = { onSearch("") }, modifier = Modifier.size(25.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = Color(0xFF777777), modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = Muted, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
@@ -394,56 +412,40 @@ internal fun TransactionsPage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = Color(0xFFB0ADA5), modifier = Modifier.size(38.dp))
-                    Text("No transactions found", color = Color(0xFF333333), fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Text("Try changing your search or filters", color = Color(0xFF888888), fontFamily = LuxurySerif, fontSize = 12.sp)
+                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = Muted, modifier = Modifier.size(38.dp))
+                    Text("No transactions found", color = Ink, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("Try changing your search or filters", color = Muted, fontFamily = LuxurySerif, fontSize = 12.sp)
                 }
             }
         } else {
-            val grouped = filtered.groupBy { txn ->
-                SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date(txn.transactionDate))
-            }
-            grouped.forEach { (_, dayItems) ->
-                val dayStart = java.util.Calendar.getInstance().apply {
-                    timeInMillis = dayItems.first().transactionDate
-                    set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-                }
-                val today = java.util.Calendar.getInstance().apply {
-                    set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-                }
-                val yesterday = (today.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
-                val dateTitle = when (dayStart.timeInMillis) {
-                    today.timeInMillis -> "Today"
-                    yesterday.timeInMillis -> "Yesterday"
-                    else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(dayItems.first().transactionDate))
-                }
-                val dayNet = dayItems.filter { it.id !in splitPaymentTransactionIds }.sumOf { if (it.transactionType == "INCOME") it.amount else -it.amount }
-                item(key = "header_$dateTitle") {
+            dayGroups.forEach { group ->
+                val dateTitle = group.title
+                val dayNet = group.net
+                val dayItems = group.items
+                item(key = "header_${group.dayStart}", contentType = "day_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(dateTitle, fontFamily = LuxurySerif, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF242424))
+                        Text(dateTitle, fontFamily = LuxurySerif, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                         Spacer(Modifier.weight(1f))
                         Text(
                             (if (dayNet >= 0) "+ " else "− ") + "₹${money(kotlin.math.abs(dayNet))}",
                             fontFamily = LuxurySerif, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                            color = if (dayNet > 0) Color(0xFF14845A) else Color(0xFF777777)
+                            color = if (dayNet > 0) Color(0xFF14845A) else Muted
                         )
                     }
                 }
                 dayItems.forEachIndexed { index, txn ->
-                    item(key = "transaction_${txn.id}") {
+                    item(key = "transaction_${txn.id}", contentType = "transaction") {
                         // Each transaction is its own white card, separated from the warm screen background.
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            border = BorderStroke(1.dp, Color(0xFFF1EAE3)),
+                            colors = CardDefaults.cardColors(containerColor = Panel),
+                            border = BorderStroke(1.dp, Hairline),
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
                             Row(
@@ -496,7 +498,7 @@ internal fun TransactionsPage(
         AlertDialog(
             onDismissRequest = { showDeleteAllDialog = false },
             shape = RoundedCornerShape(16.dp),
-            containerColor = Color.White,
+            containerColor = Panel,
             title = { Text("Delete all transactions?") },
             text = { Text("This action cannot be undone.") },
             confirmButton = {
@@ -547,12 +549,12 @@ internal fun TransactionsPage(
         AlertDialog(
             onDismissRequest = { showBulkDeleteDialog = false },
             shape = RoundedCornerShape(16.dp),
-            containerColor = Color.White,
+            containerColor = Panel,
             title = { Text("Delete selected transactions?") },
             text = { Text("Delete ${selectedIds.size} selected transaction(s)?") },
             confirmButton = {
                 TextButton(onClick = {
-                    selectedIds.toList().forEach(onDelete)
+                    onDelete(selectedIds.toList())
                     selectedIds = emptySet()
                     selectionMode = false
                     showBulkDeleteDialog = false
@@ -575,7 +577,7 @@ internal fun TransactionsPage(
                     .fillMaxWidth(0.94f)
                     .height(filterPopupHeight)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White)
+                    .background(Panel)
                     .padding(top = 16.dp)
             ) {
                 var categoryMenuExpanded by remember { mutableStateOf(false) }
@@ -635,13 +637,13 @@ internal fun TransactionsPage(
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = Color(0xFFE85D32),
                                         selectedLabelColor = Color.White,
-                                        containerColor = Color.White,
+                                        containerColor = Panel,
                                         labelColor = Ink
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
                                         enabled = true,
                                         selected = selected,
-                                        borderColor = Color(0xFFF0CDB4),
+                                        borderColor = Hairline,
                                         selectedBorderColor = Color(0xFFE85D32)
                                     )
                                 )
@@ -677,8 +679,8 @@ internal fun TransactionsPage(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White)
-                                            .border(1.dp, Color(0xFFF0CDB4), RoundedCornerShape(10.dp))
+                                            .background(Panel)
+                                            .border(1.dp, Hairline, RoundedCornerShape(10.dp))
                                             .clickable {
                                                 datePickerTarget = if (label == "From date") "from" else "to"
                                             }
@@ -735,11 +737,11 @@ internal fun TransactionsPage(
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = Color.White,
-                                    unfocusedContainerColor = Color.White,
-                                    disabledContainerColor = Color.White,
+                                    focusedContainerColor = Panel,
+                                    unfocusedContainerColor = Panel,
+                                    disabledContainerColor = Panel,
                                     focusedBorderColor = Color(0xFFE85D32),
-                                    unfocusedBorderColor = Color(0xFFF0CDB4),
+                                    unfocusedBorderColor = Hairline,
                                     focusedTextColor = Ink,
                                     unfocusedTextColor = Ink
                                 ),
@@ -755,7 +757,7 @@ internal fun TransactionsPage(
                                 modifier = Modifier
                                     .heightIn(max = 280.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White)
+                                    .background(Panel)
                                     .padding(6.dp)
                             ) {
                                 val matchingCategories = (listOf("All") + categories).distinct().filter {
@@ -768,7 +770,7 @@ internal fun TransactionsPage(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(
-                                                if (selected) Color(0xFFFFE2CC)
+                                                if (selected) SoftTint
                                                 else Color.Transparent
                                             ),
                                         text = {
@@ -840,9 +842,9 @@ internal fun TransactionsPage(
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialDate)
         DatePickerDialog(
             onDismissRequest = { datePickerTarget = null },
-            modifier = Modifier.background(Color.White, RoundedCornerShape(28.dp)),
+            modifier = Modifier.background(Panel, RoundedCornerShape(28.dp)),
             colors = DatePickerDefaults.colors(
-                containerColor = Color.White,
+                containerColor = Panel,
                 titleContentColor = Ink,
                 headlineContentColor = Ink,
                 weekdayContentColor = Muted,
@@ -857,9 +859,9 @@ internal fun TransactionsPage(
                 selectedDayContentColor = Color.White,
                 todayContentColor = Purple,
                 todayDateBorderColor = Purple,
-                dayInSelectionRangeContainerColor = Color(0xFFFFE9DC),
+                dayInSelectionRangeContainerColor = SoftTint,
                 dayInSelectionRangeContentColor = Ink,
-                dividerColor = Color(0xFFF0DCCB)
+                dividerColor = Hairline
             ),
             confirmButton = {
                 TextButton(onClick = {
@@ -918,7 +920,7 @@ internal fun TransactionsPage(
             DatePicker(
                 state = datePickerState,
                 colors = DatePickerDefaults.colors(
-                    containerColor = Color.White,
+                    containerColor = Panel,
                     titleContentColor = Ink,
                     headlineContentColor = Ink,
                     weekdayContentColor = Muted,
@@ -933,12 +935,40 @@ internal fun TransactionsPage(
                     selectedDayContentColor = Color.White,
                     todayContentColor = Purple,
                     todayDateBorderColor = Purple,
-                    dayInSelectionRangeContainerColor = Color(0xFFFFE9DC),
+                    dayInSelectionRangeContainerColor = SoftTint,
                     dayInSelectionRangeContentColor = Ink,
-                    dividerColor = Color(0xFFF0DCCB)
+                    dividerColor = Hairline
                 )
             )
         }
     }
 }
 
+
+/** One day of the Transactions list: its title ("Today", "Yesterday", "07 Dec 2026"), net and rows. */
+private class DayGroup(val dayStart: Long, val title: String, val net: Double, val items: List<ExpenseEntity>)
+
+/** Groups rows (newest first) by calendar day, with one Calendar and one formatter for the lot. */
+private fun groupByDay(rows: List<ExpenseEntity>, excludedFromTotals: Set<Long>): List<DayGroup> {
+    val calendar = java.util.Calendar.getInstance()
+    fun startOfDay(millis: Long): Long = calendar.run {
+        timeInMillis = millis
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        timeInMillis
+    }
+    val today = startOfDay(System.currentTimeMillis())
+    val yesterday = calendar.run { timeInMillis = today; add(java.util.Calendar.DAY_OF_YEAR, -1); timeInMillis }
+    val format = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    return rows.groupBy { startOfDay(it.transactionDate) }.map { (day, items) ->
+        DayGroup(
+            dayStart = day,
+            title = when (day) { today -> "Today"; yesterday -> "Yesterday"; else -> format.format(Date(day)) },
+            net = items.filter { it.id !in excludedFromTotals }.sumOf { if (it.transactionType == "INCOME") it.amount else -it.amount },
+            items = items
+        )
+    }
+}
+
+/** Rows the Transactions list builds at a time. */
+private const val PAGE_SIZE = 100

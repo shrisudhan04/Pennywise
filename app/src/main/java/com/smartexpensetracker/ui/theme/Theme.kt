@@ -13,13 +13,54 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.smartexpensetracker.R
 
-internal val Navy = Color(0xFFFFF8F0) // Very light pale-orange app background
-internal val Panel = Color(0xFFFFFFFF) // Clean white cards
-internal val Purple = Color(0xFFE85D32) // Warm orange accent
-internal val Green = Color(0xFF159B68) // Accessible income green
-internal val Coral = Color(0xFFE45555) // Accessible expense red
-internal val Muted = Color(0xFF777B8A)
-internal val Ink = Color(0xFF202235) // Primary text
+/**
+ * Light or dark. The colours below read [dark], so every screen redraws in the other palette when
+ * it changes. Set by MainActivity from the Settings choice (System, Light or Dark).
+ */
+internal object AppTheme {
+    var dark by mutableStateOf(false)
+    var mode by mutableStateOf("System")
+        private set
+
+    private const val PREFS = "settings"
+    private const val KEY = "theme"
+    val modes = listOf("System", "Light", "Dark")
+
+    /** Reads the saved choice and works out light or dark for this configuration. */
+    fun load(context: android.content.Context) {
+        mode = context.getSharedPreferences(PREFS, 0).getString(KEY, "System") ?: "System"
+        dark = resolve(context)
+    }
+
+    fun setMode(context: android.content.Context, value: String) {
+        context.getSharedPreferences(PREFS, 0).edit().putString(KEY, value).apply()
+        mode = value
+        dark = resolve(context)
+    }
+
+    private fun resolve(context: android.content.Context): Boolean = when (mode) {
+        "Dark" -> true
+        "Light" -> false
+        else -> (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+}
+
+private fun pick(light: Long, dark: Long) = Color(if (AppTheme.dark) dark else light)
+
+/** App background (warm pale orange; warm near-black in dark mode). */
+internal val Navy: Color get() = pick(0xFFFFF8F0, 0xFF17130F)
+/** Cards, pop-ups and fields. */
+internal val Panel: Color get() = pick(0xFFFFFFFF, 0xFF241F1A)
+/** Soft warm tint behind grouped options and highlights. */
+internal val SoftTint: Color get() = pick(0xFFFFF2E8, 0xFF2F2721)
+/** Borders and dividers. */
+internal val Hairline: Color get() = pick(0xFFF0DCCB, 0xFF3D342C)
+internal val Purple: Color get() = pick(0xFFE85D32, 0xFFF07A50) // Warm orange accent
+internal val Green: Color get() = pick(0xFF159B68, 0xFF3CC48A) // Income green
+internal val Coral: Color get() = pick(0xFFE45555, 0xFFFF7B7B) // Expense red
+internal val Muted: Color get() = pick(0xFF777B8A, 0xFFA8A29B)
+internal val Ink: Color get() = pick(0xFF202235, 0xFFF2EAE2) // Primary text
 
 // Body/UI font used by existing composables. Keep this system-font fallback so
 // the project does not require separate Poppins font resources to compile.
@@ -42,7 +83,12 @@ internal val LuxurySerif = FontFamily(
 internal fun PennywiseTheme(content: @Composable () -> Unit) {
     val base = Typography()
     MaterialTheme(
-        colorScheme = lightColorScheme(
+        colorScheme = if (AppTheme.dark) darkColorScheme(
+            primary = Purple, onPrimary = Color.White, secondary = Green,
+            background = Navy, onBackground = Ink, surface = Panel, onSurface = Ink,
+            surfaceVariant = Panel, onSurfaceVariant = Muted, surfaceContainerHigh = Panel,
+            surfaceContainer = Panel, surfaceContainerLow = Panel, outline = Hairline, error = Coral
+        ) else lightColorScheme(
             primary = Purple,
             onPrimary = Color.White,
             secondary = Green,

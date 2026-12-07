@@ -45,8 +45,16 @@ internal fun AnalyticsPage(
     onRemoveSplitPayment: (SplitPaymentEntity) -> Unit = {},
     onMarkPaid: (SplitSummary, SplitMemberEntity) -> Unit = { _, _ -> },
     onAcceptSuggestion: (SplitSuggestion) -> Unit = {},
-    onDismissSuggestion: (SplitSuggestion) -> Unit = {}
+    onDismissSuggestion: (SplitSuggestion) -> Unit = {},
+    /** Spending goals, from the database. */
+    goals: List<AnalyticsGoal> = emptyList(),
+    onSaveGoal: (AnalyticsGoal) -> Unit = {},
+    onDeleteGoal: (AnalyticsGoal) -> Unit = {},
+    settleUp: List<PersonBalance> = emptyList(),
+    onUpdateSplitPeople: (SplitSummary, List<MemberDraft>) -> Unit = { _, _ -> },
+    onDeleteSplit: (SplitSummary) -> Unit = {}
 ) {
+    var editPeopleSplitId by remember { mutableStateOf<Long?>(null) }
     var showAddSplitPayment by remember { mutableStateOf(false) }
     var openedSplitId by remember { mutableStateOf<Long?>(null) }
     var selectedTab by remember { mutableStateOf("By Categories") }
@@ -57,7 +65,6 @@ internal fun AnalyticsPage(
     var yearMenu by remember { mutableStateOf(false) }
     var monthMenu by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    var goals by remember { mutableStateOf(loadAnalyticsGoals(context)) }
     var showAddGoalDialog by remember { mutableStateOf(false) }
     var goalCategory by remember { mutableStateOf(categories.first()) }
     var goalCadence by remember { mutableStateOf("Monthly") }
@@ -130,7 +137,7 @@ internal fun AnalyticsPage(
                         color = if (selected) Color(0xFFE85D32) else Color.White
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(tab, color = if (selected) Color.White else Color(0xFF6F625B), fontFamily = Poppins, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(tab, color = if (selected) Color.White else Muted, fontFamily = Poppins, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -146,7 +153,7 @@ internal fun AnalyticsPage(
                     Surface(
                         onClick = { yearMenu = true },
                         shape = RoundedCornerShape(8.dp),
-                        color = Color.White
+                        color = Panel
                     ) {
                         Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("$selectedYear", color = Ink, fontFamily = Poppins, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -156,8 +163,8 @@ internal fun AnalyticsPage(
                     DropdownMenu(
                         expanded = yearMenu,
                         onDismissRequest = { yearMenu = false },
-                        modifier = Modifier.background(Color.White, RoundedCornerShape(10.dp)),
-                        containerColor = Color.White
+                        modifier = Modifier.background(Panel, RoundedCornerShape(10.dp)),
+                        containerColor = Panel
                     ) {
                         availableYears.forEach { year ->
                             DropdownMenuItem(
@@ -171,7 +178,7 @@ internal fun AnalyticsPage(
                     Surface(
                         onClick = { monthMenu = true },
                         shape = RoundedCornerShape(8.dp),
-                        color = Color.White
+                        color = Panel
                     ) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             val monthLabel = when {
@@ -187,8 +194,8 @@ internal fun AnalyticsPage(
                     DropdownMenu(
                         expanded = monthMenu,
                         onDismissRequest = { monthMenu = false },
-                        modifier = Modifier.background(Color.White, RoundedCornerShape(10.dp)).heightIn(max = 360.dp).widthIn(min = 190.dp),
-                        containerColor = Color.White
+                        modifier = Modifier.background(Panel, RoundedCornerShape(10.dp)).heightIn(max = 360.dp).widthIn(min = 190.dp),
+                        containerColor = Panel
                     ) {
                         DropdownMenuItem(
                             text = { Text("All months", fontFamily = Poppins, color = Ink, fontSize = 12.sp) },
@@ -201,7 +208,7 @@ internal fun AnalyticsPage(
                             },
                             onClick = { selectedMonths = if (selectedMonths.size == 12) emptySet() else (1..12).toSet() }
                         )
-                        HorizontalDivider(color = Color(0xFFF0E6DF))
+                        HorizontalDivider(color = Hairline)
                         monthLabels.forEach { (monthNumber, monthName) ->
                             DropdownMenuItem(
                                 text = { Text(monthName, fontFamily = Poppins, color = Ink, fontSize = 12.sp) },
@@ -229,7 +236,7 @@ internal fun AnalyticsPage(
                             shape = RoundedCornerShape(8.dp),
                             color = if (selected) Color(0xFFE85D32) else Color.White
                         ) {
-                            Text(label, modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp), color = if (selected) Color.White else Color(0xFF6F625B), fontFamily = Poppins, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(label, modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp), color = if (selected) Color.White else Muted, fontFamily = Poppins, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -288,11 +295,11 @@ internal fun AnalyticsPage(
                                             progress.animateTo(targetProgress, androidx.compose.animation.core.tween(850, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                                         }
                                         val animatedProgress = progress.value
-                                        LinearProgressIndicator(progress = { animatedProgress }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)), color = palette[index % palette.size], trackColor = Color(0xFFF4EEE9))
+                                        LinearProgressIndicator(progress = { animatedProgress }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)), color = palette[index % palette.size], trackColor = Hairline)
                                     }
                                     AnimatedAnalyticsAmount(amount, animationKey, color = Ink, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
                                 }
-                                if (index != categoryTotals.lastIndex) HorizontalDivider(color = Color(0xFFF3ECE6))
+                                if (index != categoryTotals.lastIndex) HorizontalDivider(color = Hairline)
                             }
                         }
                     }
@@ -319,7 +326,7 @@ internal fun AnalyticsPage(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Add goal", fontFamily = Poppins, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Add goal", fontFamily = LuxurySerif, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -374,14 +381,13 @@ internal fun AnalyticsPage(
                                 )
                                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                                     Text(goal.category, color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("${goal.cadence} goal", color = Muted, fontFamily = LuxurySerif, fontSize = 10.sp)
+                                    Text("${goal.cadence} goal", color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
                                 }
                                 Text("₹${money(spent)} / ₹${money(goal.amount)}", color = Ink, fontFamily = LuxurySerif, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 if (expandedDeleteGoalId == goal.id) {
                                     IconButton(
                                         onClick = {
-                                            goals = goals.filterNot { it.id == goal.id }
-                                            saveAnalyticsGoals(context, goals)
+                                            onDeleteGoal(goal)
                                             expandedDeleteGoalId = null
                                         },
                                         modifier = Modifier.size(32.dp)
@@ -395,7 +401,7 @@ internal fun AnalyticsPage(
                                 progress = { progress.value },
                                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)),
                                 color = if (spent > goal.amount) Coral else Green,
-                                trackColor = Color(0xFFF0E9E3)
+                                trackColor = Hairline
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -403,7 +409,7 @@ internal fun AnalyticsPage(
                                 else "₹${money((goal.amount - spent).coerceAtLeast(0.0))} remaining",
                                 color = if (spent > goal.amount) Coral else Muted,
                                 fontFamily = LuxurySerif,
-                                fontSize = 10.sp
+                                fontSize = 11.sp
                             )
                         }
                     }
@@ -414,7 +420,9 @@ internal fun AnalyticsPage(
                     onAddSplit = { showAddSplitPayment = true },
                     onOpenSplit = { openedSplitId = it.split.id },
                     onAcceptSuggestion = onAcceptSuggestion,
-                    onDismissSuggestion = onDismissSuggestion
+                    onDismissSuggestion = onDismissSuggestion,
+                    settleUp = settleUp,
+                    onDeleteSplit = onDeleteSplit
                 )
             }
             "Dynamics" -> {
@@ -449,7 +457,7 @@ internal fun AnalyticsPage(
                         Column(Modifier.padding(20.dp)) {
                             Text("NET INCOME", color = Color(0xFFFFC6A5), fontFamily = Poppins, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
                             Text("₹${money(net)}", color = Color.White, fontFamily = LuxurySerif, fontSize = 36.sp, fontWeight = FontWeight.Medium)
-                            Text(if (net >= 0) "You're saving more than you're spending." else "Your expenses are higher than your income.", color = Color(0xFFE7DAD1), fontFamily = Poppins, fontSize = 11.sp)
+                            Text(if (net >= 0) "You're saving more than you're spending." else "Your expenses are higher than your income.", color = Hairline, fontFamily = Poppins, fontSize = 11.sp)
                         }
                     }
                 }
@@ -470,7 +478,7 @@ internal fun AnalyticsPage(
                                 ratioAnimation.animateTo(expenseRatio, androidx.compose.animation.core.tween(1000, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                             }
                             val animatedExpenseRatio = ratioAnimation.value
-                            LinearProgressIndicator(progress = { animatedExpenseRatio }, modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(8.dp)), color = Coral, trackColor = Color(0xFFE5F2EB))
+                            LinearProgressIndicator(progress = { animatedExpenseRatio }, modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(8.dp)), color = Coral, trackColor = Green.copy(alpha = 0.12f))
                         }
                     }
                 }
@@ -496,7 +504,15 @@ internal fun AnalyticsPage(
             allTransactions = allTransactions,
             onDismiss = { openedSplitId = null },
             onRemovePayment = onRemoveSplitPayment,
-            onMarkPaid = { member -> onMarkPaid(summary, member) }
+            onMarkPaid = { member -> onMarkPaid(summary, member) },
+            onEditPeople = { editPeopleSplitId = summary.split.id; openedSplitId = null }
+        )
+    }
+    splits.firstOrNull { it.split.id == editPeopleSplitId }?.let { summary ->
+        EditSplitPeopleDialog(
+            summary = summary,
+            onDismiss = { editPeopleSplitId = null },
+            onSave = { drafts -> onUpdateSplitPeople(summary, drafts); editPeopleSplitId = null }
         )
     }
 
@@ -539,7 +555,7 @@ internal fun AnalyticsPage(
         AlertDialog(
             onDismissRequest = { showAddGoalDialog = false },
             shape = RoundedCornerShape(16.dp),
-            containerColor = Color.White,
+            containerColor = Panel,
             title = { Text("Add spending goal", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -577,8 +593,7 @@ internal fun AnalyticsPage(
                         if (amount != null && amount > 0.0 &&
                             goals.none { it.category == goalCategory && it.cadence == goalCadence }
                         ) {
-                            goals = goals + AnalyticsGoal(UUID.randomUUID().toString(), goalCategory, amount, goalCadence)
-                            saveAnalyticsGoals(context, goals)
+                            onSaveGoal(AnalyticsGoal(UUID.randomUUID().toString(), goalCategory, amount, goalCadence))
                             goalAmount = ""
                             showAddGoalDialog = false
                         }

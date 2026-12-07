@@ -22,6 +22,14 @@ object DeletedSmsStore {
         prefs.edit { putStringSet(KEY, updated) }
     }
 
+    /** Undo of a delete: the SMS may be imported again. */
+    fun forget(context: Context, hashes: Collection<String>) {
+        if (hashes.isEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val updated = prefs.getStringSet(KEY, emptySet()).orEmpty().toMutableSet().apply { removeAll(hashes.toSet()) }
+        prefs.edit { putStringSet(KEY, updated) }
+    }
+
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY) }
     }

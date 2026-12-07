@@ -79,8 +79,9 @@ class MigrationTest {
         ExpenseDatabase.MIGRATION_2_3_SQL.forEach { migrated.exec(it) }
         ExpenseDatabase.MIGRATION_3_4_SQL.forEach { migrated.exec(it) }
         ExpenseDatabase.MIGRATION_4_5_SQL.forEach { migrated.exec(it) }
+        ExpenseDatabase.MIGRATION_5_6_SQL.forEach { migrated.exec(it) }
 
-        exportedSchema(5).forEach { fresh.exec(it) }
+        exportedSchema(6).forEach { fresh.exec(it) }
         assertEquals(fresh.describe(), migrated.describe())
 
         // Existing data comes through: still a merchant, auto-add on, and the split's people.

@@ -7,13 +7,15 @@ import org.json.JSONObject
 
 /**
  * Full backup to one JSON file the user keeps (Settings → Back up), and restore from it.
- * Holds every table plus the user's merchant rules, deleted-SMS list and goals. Device settings
+ * Holds every table (goals and custom categories included) plus the user's merchant rules and
+ * deleted-SMS list. Device settings
  * (SMS tracking, app lock) are not included.
  */
 object Backup {
     private const val FORMAT = "pennywise-backup"
-    private const val VERSION = 1
-    private val prefFiles = listOf("merchant_categories", "merchant_learning", "deleted_sms", "pennywise_analytics_goals")
+    /** 2: goals and custom categories are tables. Version 1 files (goals in preferences) still restore. */
+    private const val VERSION = 2
+    private val prefFiles = listOf("merchant_categories", "merchant_learning", "deleted_sms")
 
     data class Counts(val transactions: Int, val budgets: Int, val recurring: Int, val splits: Int) {
         override fun toString() = "$transactions transactions, $budgets budgets, $recurring recurring payments, $splits splits"
@@ -52,6 +54,12 @@ object Backup {
                 JSONObject().put("id", it.id).put("splitId", it.splitId).put("transactionId", it.transactionId ?: JSONObject.NULL)
                     .put("amount", it.amount).put("note", it.note).put("createdAt", it.createdAt)
                     .put("memberId", it.memberId ?: JSONObject.NULL)
+            }))
+            .put("goals", JSONArray(db.goalDao().getAll().map {
+                JSONObject().put("id", it.id).put("category", it.category).put("amount", it.amount).put("cadence", it.cadence)
+            }))
+            .put("customCategories", JSONArray(db.customCategoryDao().getAll().map {
+                JSONObject().put("name", it.name).put("icon", it.icon).put("color", it.color)
             }))
             .put("preferences", JSONObject().apply {
                 prefFiles.forEach { file -> put(file, prefsJson(context, file)) }
@@ -99,7 +107,20 @@ object Backup {
             )
         }
 
+        val goals = if (root.has("goals")) LegacyGoals.parse(root.getJSONArray("goals").toString())
+        else LegacyGoals.parse(
+            // Version 1: goals were a preference holding a JSON string.
+            root.optJSONObject("preferences")?.optJSONObject(LegacyGoals.PREFS)?.optJSONObject(LegacyGoals.KEY)?.optString("v")
+        )
+        val customCategories = root.objects("customCategories").map {
+            CustomCategoryEntity(it.getString("name"), it.optString("icon", "Label"), it.optLong("color", 0xFF6D78A0))
+        }
+
         db.withTransaction {
+            db.goalDao().deleteAll()
+            db.goalDao().insertAll(goals)
+            db.customCategoryDao().deleteAll()
+            db.customCategoryDao().insertAll(customCategories)
             db.splitDao().deleteEverything()
             db.expenseDao().deleteAll()
             db.budgetDao().deleteAll()

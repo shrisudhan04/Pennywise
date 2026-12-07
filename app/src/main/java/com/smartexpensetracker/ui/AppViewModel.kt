@@ -12,10 +12,10 @@ import com.smartexpensetracker.ui.editor.TransactionEditorState
 import com.smartexpensetracker.ui.editor.save
 import com.smartexpensetracker.ui.splits.addTransactionsToSplit
 import com.smartexpensetracker.util.money
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,11 +43,27 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
     val splitPayments = splitDao.observePayments().state()
     val splitMembers = splitDao.observeMembers().state()
     val splitBills = splitDao.observeBills().state()
+    val goals = db.goalDao().observe().state()
 
     var page by mutableStateOf("Home")
     val editor = TransactionEditorState()
-    var dismissedSuggestions by mutableStateOf(Automation.dismissedSuggestions(application))
-        private set
+    private val dismissed = MutableStateFlow(Automation.dismissedSuggestions(application))
+    val dismissedSuggestions: Set<Long> get() = dismissed.value
+
+    init {
+        // Category pickers and icons read the user's own categories from here.
+        viewModelScope.launch { db.customCategoryDao().observe().collect { CustomCategories.items = it } }
+    }
+
+    /**
+     * Splits, totals and suggestions, worked out on a background thread whenever the data changes,
+     * so screens only display them.
+     */
+    val overview: StateFlow<Overview> =
+        combine(combine(transactions, splits, splitPayments, splitMembers, splitBills, ::OverviewInputs), dismissed) { input, dismissedIds ->
+            Overview.of(input, dismissedIds)
+        }.flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Overview.EMPTY)
 
     /** The Transactions list for a date range and search, filtered by the database. */
     fun filteredTransactions(start: Long, end: Long, query: String): Flow<List<ExpenseEntity>> =
@@ -83,10 +99,40 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
 
     // ---- Transactions -------------------------------------------------------------------------
 
-    suspend fun deleteTransaction(id: Long) {
-        dao.getById(id)?.takeIf { it.isFromSms }?.let { DeletedSmsStore.remember(context, it.smsHash) }
-        splitDao.detachTransaction(id)
-        dao.delete(id)
+    /** Deletes transactions and returns what is needed to put them back (Undo). */
+    suspend fun deleteTransactions(ids: Collection<Long>): DeleteUndo {
+        val rows = ids.mapNotNull { dao.getById(it) }
+        val bills = splitDao.getBills()
+        val undo = DeleteUndo(
+            expenses = rows,
+            splits = splitDao.getSplits(), members = splitDao.getMembers(), bills = bills, payments = splitDao.getPayments(),
+            // Removing a spend from a split changes the others' shares; keep their amounts too.
+            amounts = (bills.map { it.transactionId } + splitDao.getSplits().map { it.transactionId })
+                .distinct().mapNotNull { id -> dao.getById(id)?.let { id to it.amount } }.toMap(),
+            smsHashes = rows.filter { it.isFromSms }.map { it.smsHash }
+        )
+        db.withTransaction {
+            rows.forEach { row ->
+                splitDao.detachTransaction(row.id)
+                dao.delete(row.id)
+            }
+        }
+        undo.smsHashes.forEach { DeletedSmsStore.remember(context, it) }
+        return undo
+    }
+
+    /** Puts deleted transactions back, with the splits exactly as they were. */
+    suspend fun undoDelete(undo: DeleteUndo) {
+        db.withTransaction {
+            dao.insertAll(undo.expenses)
+            splitDao.deleteEverything()
+            splitDao.insertSplits(undo.splits)
+            splitDao.insertMembers(undo.members)
+            splitDao.insertBills(undo.bills)
+            splitDao.insertPayments(undo.payments)
+            undo.amounts.forEach { (id, amount) -> splitDao.setTransactionAmount(id, amount) }
+        }
+        DeletedSmsStore.forget(context, undo.smsHashes)
     }
 
     suspend fun deleteAllTransactions() {
@@ -137,6 +183,21 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
         return if (skipped > 0) "$message · $skipped already in a split" else message
     }
 
+    /** Deletes a split; its spends get their full amounts back and linked payments count again. */
+    suspend fun deleteSplit(split: SplitSummary): String {
+        splitDao.deleteSplit(split.split.id)
+        // The first spend keeps only the user's share until it is given its full bill again.
+        val first = split.bills.firstOrNull { it.transactionId == split.split.transactionId }
+        splitDao.setTransactionAmount(split.split.transactionId, first?.fullAmount ?: split.split.totalAmount)
+        return "Split \"${split.split.name}\" deleted"
+    }
+
+    /** New people and shares for a split (its bill stays the same). */
+    suspend fun updateSplitPeople(split: SplitSummary, members: List<MemberDraft>): String {
+        splitDao.updatePeople(split.split.id, members)
+        return "${split.split.name}: ${members.size} people saved"
+    }
+
     suspend fun addSplitPayment(split: SplitSummary, memberId: Long?, amount: Double): String {
         val who = split.members.firstOrNull { it.member.id == memberId }?.member?.name
         splitDao.insertPayment(
@@ -154,8 +215,19 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
 
     fun dismissSuggestion(suggestion: SplitSuggestion) {
         Automation.dismissSuggestion(context, suggestion.transaction.id)
-        dismissedSuggestions = dismissedSuggestions + suggestion.transaction.id
+        dismissed.value = dismissed.value + suggestion.transaction.id
     }
+
+    // ---- Goals and categories -----------------------------------------------------------------
+
+    suspend fun saveGoal(goal: GoalEntity) = db.goalDao().insert(goal)
+
+    suspend fun deleteGoal(goal: GoalEntity) = db.goalDao().delete(goal.id)
+
+    suspend fun saveCategory(category: CustomCategoryEntity) = db.customCategoryDao().insert(category)
+
+    /** Removes a category the user added. Transactions keep the name; it shows with the default icon. */
+    suspend fun deleteCategory(name: String) = db.customCategoryDao().delete(name)
 
     // ---- Budgets and recurring ----------------------------------------------------------------
 
@@ -185,6 +257,58 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
     suspend fun backup(): Pair<String, Backup.Counts> = Backup.export(context, db)
 
     suspend fun restore(text: String): Backup.Counts = Backup.restore(context, db, text).also {
-        dismissedSuggestions = Automation.dismissedSuggestions(context)
+        dismissed.value = Automation.dismissedSuggestions(context)
     }
+}
+
+internal data class OverviewInputs(
+    val transactions: List<ExpenseEntity>,
+    val splits: List<SplitEntity>,
+    val payments: List<SplitPaymentEntity>,
+    val members: List<SplitMemberEntity>,
+    val bills: List<SplitBillEntity>
+)
+
+/** Everything derived from the data that several screens show. */
+internal data class Overview(
+    val splitSummaries: List<SplitSummary>,
+    /** Incomes linked to a split as repayments: shown struck out, never counted in totals. */
+    val splitPaymentTransactionIds: Set<Long>,
+    val counted: List<ExpenseEntity>,
+    val suggestions: List<SplitSuggestion>,
+    val settleUp: List<PersonBalance>,
+    val income: Double,
+    val expenses: Double
+) {
+    companion object {
+        val EMPTY = Overview(emptyList(), emptySet(), emptyList(), emptyList(), emptyList(), 0.0, 0.0)
+
+        fun of(i: OverviewInputs, dismissed: Set<Long>): Overview {
+            val summaries = buildSplitSummaries(i.splits, i.payments, i.transactions, i.members, i.bills)
+            val paymentIds = i.payments.mapNotNull { it.transactionId }.toSet()
+            val counted = i.transactions.filter { it.id !in paymentIds }
+            return Overview(
+                splitSummaries = summaries,
+                splitPaymentTransactionIds = paymentIds,
+                counted = counted,
+                suggestions = suggestSplitPayments(summaries, i.transactions, paymentIds, dismissed),
+                settleUp = settleUpByPerson(summaries),
+                income = counted.filter { it.transactionType == "INCOME" }.sumOf { it.amount },
+                expenses = counted.filter { it.transactionType == "EXPENSE" }.sumOf { it.amount }
+            )
+        }
+    }
+}
+
+/** What a delete removed, to put back if the user taps Undo. */
+internal class DeleteUndo(
+    val expenses: List<ExpenseEntity>,
+    val splits: List<SplitEntity>,
+    val members: List<SplitMemberEntity>,
+    val bills: List<SplitBillEntity>,
+    val payments: List<SplitPaymentEntity>,
+    val amounts: Map<Long, Double>,
+    val smsHashes: List<String>
+) {
+    val count: Int get() = expenses.size
 }

@@ -14,13 +14,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  3  + expenses.isMerchant
  *  4  + split_members, split_payments.memberId, recurring.autoAdd, index on expenses.transactionDate
  *  5  + split_bills (a split can hold several spends)
+ *  6  + goals (moved from SharedPreferences), custom_categories
  */
 @Database(
     entities = [
         ExpenseEntity::class, BudgetEntity::class, RecurringEntity::class,
-        SplitEntity::class, SplitPaymentEntity::class, SplitMemberEntity::class, SplitBillEntity::class
+        SplitEntity::class, SplitPaymentEntity::class, SplitMemberEntity::class, SplitBillEntity::class,
+        GoalEntity::class, CustomCategoryEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class ExpenseDatabase : RoomDatabase() {
@@ -28,6 +30,8 @@ abstract class ExpenseDatabase : RoomDatabase() {
     abstract fun budgetDao(): BudgetDao
     abstract fun recurringDao(): RecurringDao
     abstract fun splitDao(): SplitDao
+    abstract fun goalDao(): GoalDao
+    abstract fun customCategoryDao(): CustomCategoryDao
 
     companion object {
         /** v1 → v2: adds the split tables. Existing tables are untouched. */
@@ -69,6 +73,12 @@ abstract class ExpenseDatabase : RoomDatabase() {
             "INSERT INTO `split_bills` (`splitId`, `transactionId`, `fullAmount`) SELECT `id`, `transactionId`, `totalAmount` FROM `splits`"
         )
 
+        /** v5 → v6: goals move into the database (copied from preferences by DataFixes); custom categories. */
+        internal val MIGRATION_5_6_SQL = listOf(
+            "CREATE TABLE IF NOT EXISTS `goals` (`id` TEXT NOT NULL, `category` TEXT NOT NULL, `amount` REAL NOT NULL, `cadence` TEXT NOT NULL, PRIMARY KEY(`id`))",
+            "CREATE TABLE IF NOT EXISTS `custom_categories` (`name` TEXT NOT NULL, `icon` TEXT NOT NULL, `color` INTEGER NOT NULL, PRIMARY KEY(`name`))"
+        )
+
         private fun migration(from: Int, sql: List<String>) = object : Migration(from, from + 1) {
             override fun migrate(db: SupportSQLiteDatabase) = sql.forEach(db::execSQL)
         }
@@ -77,11 +87,12 @@ abstract class ExpenseDatabase : RoomDatabase() {
         val MIGRATION_2_3 = migration(2, MIGRATION_2_3_SQL)
         val MIGRATION_3_4 = migration(3, MIGRATION_3_4_SQL)
         val MIGRATION_4_5 = migration(4, MIGRATION_4_5_SQL)
+        val MIGRATION_5_6 = migration(5, MIGRATION_5_6_SQL)
 
         @Volatile private var instance: ExpenseDatabase? = null
         fun get(context: Context): ExpenseDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, ExpenseDatabase::class.java, DATABASE_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            instance ?: Room.databaseBuilder(context.applicationContext, ExpenseDatabase::class.java, databaseName)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 // Only a downgrade (older app over newer data) may reset the database. A missing
                 // upgrade migration fails loudly instead of silently deleting users' data.
                 .fallbackToDestructiveMigrationOnDowngrade()
@@ -89,5 +100,8 @@ abstract class ExpenseDatabase : RoomDatabase() {
         }
 
         const val DATABASE_NAME = "smart-expense.db"
+
+        /** On-device UI tests set this before the app starts, so they never touch real data. */
+        @Volatile var databaseName: String = DATABASE_NAME
     }
 }

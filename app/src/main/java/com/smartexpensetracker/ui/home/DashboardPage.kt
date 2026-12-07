@@ -113,16 +113,16 @@ internal fun DashboardPage(
                     Surface(
                         modifier = Modifier.size(42.dp).clickable { onNavigate("SMS Import") },
                         shape = RoundedCornerShape(15.dp),
-                        color = Color.White
+                        color = Panel
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.NotificationsActive, contentDescription = "Notifications", tint = Color(0xFF806F63))
+                            Icon(Icons.Default.NotificationsActive, contentDescription = "Notifications", tint = Muted)
                         }
                     }
                     Surface(
                         modifier = Modifier.size(42.dp).clickable { onRefreshSms() },
                         shape = RoundedCornerShape(15.dp),
-                        color = Color(0xFFFFE9DC)
+                        color = SoftTint
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh SMS transactions", tint = Purple)
@@ -134,13 +134,13 @@ internal fun DashboardPage(
                         Surface(
                             modifier = Modifier.size(42.dp).clickable { menuOpen = true },
                             shape = RoundedCornerShape(15.dp),
-                            color = Color.White
+                            color = Panel
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Menu, contentDescription = "More pages", tint = Color(0xFF806F63))
+                                Icon(Icons.Default.Menu, contentDescription = "More pages", tint = Muted)
                             }
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color.White)) {
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Panel)) {
                             listOf(
                                 "Budgets" to Icons.Default.Savings,
                                 "Recurring" to Icons.Default.Autorenew,
@@ -194,7 +194,7 @@ internal fun DashboardPage(
                         "TOTAL SPENT THIS MONTH",
                         color = Color.White.copy(alpha = 0.88f),
                         fontFamily = Poppins,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.1.sp
                     )
@@ -217,7 +217,7 @@ internal fun DashboardPage(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                            Text(monthLabel, color = Color.White, fontFamily = Poppins, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Text(monthLabel, color = Color.White, fontFamily = Poppins, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -226,7 +226,7 @@ internal fun DashboardPage(
 
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = Panel),
                 shape = RoundedCornerShape(22.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
@@ -239,13 +239,13 @@ internal fun DashboardPage(
                         Text("Income", color = Muted, fontFamily = LuxurySerif, fontSize = 13.sp)
                         Text("₹${money(monthIncome)}", color = Green, fontFamily = LuxurySerif, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
-                    Box(Modifier.width(1.dp).height(48.dp).background(Color(0xFFF0E3DA)))
+                    Box(Modifier.width(1.dp).height(48.dp).background(Hairline))
                     Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = Purple, modifier = Modifier.size(19.dp))
                         Text("Transactions", color = Muted, fontFamily = LuxurySerif, fontSize = 13.sp)
                         Text("${monthTransactions.size}", color = Ink, fontFamily = LuxurySerif, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Box(Modifier.width(1.dp).height(48.dp).background(Color(0xFFF0E3DA)))
+                    Box(Modifier.width(1.dp).height(48.dp).background(Hairline))
                     Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Default.BarChart, contentDescription = null, tint = Coral, modifier = Modifier.size(19.dp))
                         Text("Net flow", color = Muted, fontFamily = LuxurySerif, fontSize = 13.sp)
@@ -280,10 +280,10 @@ internal fun DashboardPage(
             Spacer(Modifier.height(9.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    Triple("Expense", Icons.Default.Add, Color(0xFFFFE9DC)),
-                    Triple("Income", Icons.Default.AccountBalanceWallet, Color(0xFFE7F3EA)),
-                    Triple("Scan SMS", Icons.Default.Sms, Color(0xFFFFEFE5)),
-                    Triple("Set Goal", Icons.Default.Flag, Color(0xFFF0EAFE))
+                    Triple("Expense", Icons.Default.Add, SoftTint),
+                    Triple("Income", Icons.Default.AccountBalanceWallet, Green.copy(alpha = 0.14f)),
+                    Triple("Scan SMS", Icons.Default.Sms, SoftTint),
+                    Triple("Set Goal", Icons.Default.Flag, Color(0xFF8063C9).copy(alpha = 0.16f))
                 ).forEach { (label, icon, tileColor) ->
                     Card(
                         modifier = Modifier.weight(1f).clickable {
@@ -295,7 +295,7 @@ internal fun DashboardPage(
                             }
                         },
                         shape = RoundedCornerShape(17.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = Panel),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
                         Column(
@@ -309,7 +309,7 @@ internal fun DashboardPage(
                             ) {
                                 Icon(icon, contentDescription = null, tint = Purple, modifier = Modifier.size(20.dp))
                             }
-                            Text(label, color = Ink, fontFamily = Poppins, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(label, color = Ink, fontFamily = Poppins, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -319,7 +319,7 @@ internal fun DashboardPage(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = Panel),
                 shape = RoundedCornerShape(21.dp)
             ) {
                 Column(
@@ -355,7 +355,7 @@ internal fun DashboardPage(
             }
             Spacer(Modifier.height(8.dp))
             if (topCategories.isEmpty()) {
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
                     Text("Your category insights will appear here.", color = Muted, fontFamily = Poppins, fontSize = 11.sp, modifier = Modifier.padding(14.dp))
                 }
             } else {
@@ -364,9 +364,9 @@ internal fun DashboardPage(
                         val color = listOf(Color(0xFFE85D32), Color(0xFFB77A2B), Color(0xFF3986C8), Color(0xFFCA6680))[index % 4]
                         Card(
                             modifier = Modifier.weight(1f).clickable { onNavigate("Analytics") },
-                            colors = CardDefaults.cardColors(containerColor = if (index == 0) Color(0xFFFFF0E7) else Color.White),
+                            colors = CardDefaults.cardColors(containerColor = if (index == 0) SoftTint else Color.White),
                             shape = RoundedCornerShape(16.dp),
-                            border = if (index == 0) BorderStroke(1.dp, Color(0xFFF4CDB8)) else null
+                            border = if (index == 0) BorderStroke(1.dp, Hairline) else null
                         ) {
                             Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Box(Modifier.size(30.dp).clip(RoundedCornerShape(11.dp)).background(color.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
@@ -393,7 +393,7 @@ internal fun DashboardPage(
         }
         if (latestTransactions.isEmpty()) {
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
                     Text("No transactions yet. Add your first expense or income.", color = Muted, fontFamily = Poppins, fontSize = 11.sp, modifier = Modifier.padding(15.dp))
                 }
             }
@@ -406,8 +406,8 @@ internal fun DashboardPage(
                         Card(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            border = BorderStroke(1.dp, Color(0xFFF1EAE3)),
+                            colors = CardDefaults.cardColors(containerColor = Panel),
+                            border = BorderStroke(1.dp, Hairline),
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -455,10 +455,10 @@ internal fun DashboardMiniTrend(items: List<ExpenseEntity>) {
                         .fillMaxWidth(0.72f)
                         .height((76f * (amount / maxValue).toFloat()).coerceAtLeast(4f).dp)
                         .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                        .background(if (amount > 0) Color(0xFFE97845) else Color(0xFFF2E7DF))
+                        .background(if (amount > 0) Color(0xFFE97845) else Hairline)
                 )
                 Spacer(Modifier.height(5.dp))
-                Text(label.take(1), color = Muted, fontFamily = Poppins, fontSize = 9.sp)
+                Text(label.take(1), color = Muted, fontFamily = Poppins, fontSize = 11.sp)
             }
         }
     }
@@ -495,7 +495,7 @@ internal fun FilteredSpendingDashboard(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 1.1.sp,
-                    color = Color(0xFFD5D5D5)
+                    color = Hairline
                 )
                 Spacer(Modifier.weight(1f))
                 Surface(
@@ -506,7 +506,7 @@ internal fun FilteredSpendingDashboard(
                         text = if (isCurrentMonth) "THIS MONTH" else "FILTERED LIST",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         fontFamily = LuxurySerif,
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.5.sp,
                         color = Color(0xFFFFB36B)
@@ -526,9 +526,9 @@ internal fun FilteredSpendingDashboard(
             Text(
                 text = "$expenseCount expense${if (expenseCount == 1) "" else "s"} · $transactionCount transaction${if (transactionCount == 1) "" else "s"} in filtered list",
                 fontFamily = LuxurySerif,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Normal,
-                color = Color(0xFFB9BDC5)
+                color = Muted
             )
 
             HorizontalDivider(color = Color(0xFF3A3D43), thickness = 0.8.dp)
@@ -542,8 +542,8 @@ internal fun FilteredSpendingDashboard(
                     Text(
                         "Income",
                         fontFamily = LuxurySerif,
-                        fontSize = 10.sp,
-                        color = Color(0xFFB9BDC5)
+                        fontSize = 11.sp,
+                        color = Muted
                     )
                     Text(
                         "+₹${money(totalIncome)}",
@@ -557,8 +557,8 @@ internal fun FilteredSpendingDashboard(
                     Text(
                         "Transactions",
                         fontFamily = LuxurySerif,
-                        fontSize = 10.sp,
-                        color = Color(0xFFB9BDC5)
+                        fontSize = 11.sp,
+                        color = Muted
                     )
                     Text(
                         transactionCount.toString(),
