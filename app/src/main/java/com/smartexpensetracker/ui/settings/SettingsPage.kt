@@ -1,12 +1,15 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package com.smartexpensetracker.ui.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -14,9 +17,49 @@ import androidx.compose.ui.unit.sp
 import com.smartexpensetracker.ui.theme.*
 
 @Composable
-internal fun SettingsPage(sms: Boolean, onSms: () -> Unit, onCsv: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+internal fun SettingsPage(
+    sms: Boolean,
+    onSms: () -> Unit,
+    onCsv: () -> Unit,
+    onBackup: () -> Unit,
+    onRestore: () -> Unit,
+    appLock: Boolean,
+    onAppLock: (Boolean) -> Unit
+) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Settings", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Security", color = Ink, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("App lock", color = Ink)
+                        Text("Ask for your fingerprint, face or screen lock when Pennywise opens.", color = Muted, fontSize = 12.sp)
+                    }
+                    Switch(checked = appLock, onCheckedChange = onAppLock)
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Backup", color = Ink, fontWeight = FontWeight.Bold)
+                Text(
+                    "Everything is stored only on this phone. Save a backup file to Drive or another safe place, " +
+                            "and restore it on a new phone. Android's own backup also copies the data when it is on.",
+                    color = Muted, fontSize = 12.sp
+                )
+                Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.CloudUpload, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Back up to a file")
+                }
+                OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Restore, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Restore from a backup")
+                }
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Privacy & local data", color = Ink, fontWeight = FontWeight.Bold)
@@ -33,4 +76,3 @@ internal fun SettingsPage(sms: Boolean, onSms: () -> Unit, onCsv: () -> Unit) {
         }
     }
 }
-

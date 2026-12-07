@@ -63,3 +63,58 @@ class SplitsTest {
         assertEquals(listOf(2L, 1L), result.map { it.split.id })
     }
 }
+
+class SplitMembersTest {
+    private val split = SplitEntity(id = 1, transactionId = 10, name = "Dinner", peopleCount = 3, totalAmount = 300.0, createdAt = 0)
+    private val bill = ExpenseEntity(id = 10, amount = 100.0, merchant = "Cafe", transactionDate = 1_000_000)
+    private val members = listOf(
+        SplitMemberEntity(id = 1, splitId = 1, name = "You", share = 100.0, isMe = true, position = 0),
+        SplitMemberEntity(id = 2, splitId = 1, name = "Ravi Kumar", share = 150.0, position = 1),
+        SplitMemberEntity(id = 3, splitId = 1, name = "Anu", share = 50.0, position = 2)
+    )
+
+    @Test fun `unequal shares give my share and who owes`() {
+        val s = buildSplitSummaries(listOf(split), emptyList(), listOf(bill), members).single()
+        assertEquals(100.0, s.myShare, 0.0)
+        assertEquals(listOf("Ravi Kumar", "Anu"), s.unpaid.map { it.member.name })
+    }
+
+    @Test fun `a payment from a named person marks them paid`() {
+        val pay = SplitPaymentEntity(id = 1, splitId = 1, amount = 150.0, memberId = 2)
+        val s = buildSplitSummaries(listOf(split), listOf(pay), listOf(bill), members).single()
+        assertEquals(2, s.paidPeople)
+        assertEquals(listOf("Anu"), s.unpaid.map { it.member.name })
+        assertEquals(250.0, s.collected, 0.0)
+    }
+
+    @Test fun `old splits without people get You and Person 2 to n`() {
+        val s = buildSplitSummaries(listOf(split), emptyList(), listOf(bill)).single()
+        assertEquals(listOf("You", "Person 2", "Person 3"), s.members.map { it.member.name })
+        assertTrue(s.linkableMembers.isEmpty())
+    }
+
+    @Test fun `equal drafts keep typed names`() {
+        val drafts = equalMemberDrafts(210.0, 3, listOf("You", "Ravi", ""))
+        assertEquals(listOf("You", "Ravi", "Person 3"), drafts.map { it.name })
+        assertTrue(drafts.all { it.share == 70.0 })
+    }
+
+    @Test fun `an income matching a share is suggested, preferring the named person`() {
+        val s = buildSplitSummaries(listOf(split), emptyList(), listOf(bill), members)
+        val income = ExpenseEntity(id = 20, amount = 150.0, merchant = "RAVI KUMAR", transactionType = "INCOME", transactionDate = 2_000_000)
+        val other = ExpenseEntity(id = 21, amount = 999.0, merchant = "Salary", transactionType = "INCOME", transactionDate = 2_000_000)
+        val found = suggestSplitPayments(s, listOf(income, other), emptySet())
+        assertEquals(1, found.size)
+        assertEquals(20L, found.single().transaction.id)
+        assertEquals("Ravi Kumar", found.single().member?.name)
+    }
+
+    @Test fun `linked, dismissed and earlier incomes are not suggested`() {
+        val s = buildSplitSummaries(listOf(split), emptyList(), listOf(bill), members)
+        val income = ExpenseEntity(id = 20, amount = 50.0, merchant = "Anu", transactionType = "INCOME", transactionDate = 2_000_000)
+        val before = ExpenseEntity(id = 22, amount = 50.0, merchant = "Anu", transactionType = "INCOME", transactionDate = 1_000_000 - 3L * 24 * 60 * 60 * 1000)
+        assertTrue(suggestSplitPayments(s, listOf(income), linkedTransactionIds = setOf(20)).isEmpty())
+        assertTrue(suggestSplitPayments(s, listOf(income), emptySet(), dismissedTransactionIds = setOf(20)).isEmpty())
+        assertTrue(suggestSplitPayments(s, listOf(before), emptySet()).isEmpty())
+    }
+}

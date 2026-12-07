@@ -38,6 +38,7 @@ import com.smartexpensetracker.ui.home.*
 import com.smartexpensetracker.ui.splits.*
 import com.smartexpensetracker.ui.theme.*
 import com.smartexpensetracker.util.*
+import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,7 +54,9 @@ internal fun TransactionsPage(
     onEdit: (ExpenseEntity) -> Unit,
     splits: List<SplitSummary> = emptyList(),
     splitPaymentTransactionIds: Set<Long> = emptySet(),
-    onAddToSplit: (SplitSummary, List<ExpenseEntity>) -> Unit = { _, _ -> }
+    onAddToSplit: (SplitSummary, List<ExpenseEntity>, Long?) -> Unit = { _, _, _ -> },
+    /** Rows for [start, end) matching a search, read from the database. Null: filter [items] in memory. */
+    queryTransactions: ((Long, Long, String) -> Flow<List<ExpenseEntity>>)? = null
 ) {
     var selectionMode by remember { mutableStateOf(false) }
     var showChooseSplitDialog by remember { mutableStateOf(false) }
@@ -106,7 +109,17 @@ internal fun TransactionsPage(
     }
     val hasExplicitDateRange = filterFromDate != null || filterToDate != null
     // A search looks through every month; otherwise the default view is the current month.
-    val transactionsForFilters = if (hasExplicitDateRange || search.isNotBlank()) items else currentMonthTransactions
+    val wholeHistory = hasExplicitDateRange || search.isNotBlank()
+    // The date range and search go to the database (indexed on transactionDate), so only the
+    // rows shown are loaded; category and type filters then apply to that smaller list.
+    val queryStart = filterFromDate?.let(::pickerDateStartLocalMillis) ?: if (wholeHistory) 0L else monthStartMillis
+    val queryEnd = filterToDate?.let(::pickerDateEndExclusiveLocalMillis) ?: if (wholeHistory) Long.MAX_VALUE else nextMonthStartMillis
+    val databaseRows: List<ExpenseEntity>? = queryTransactions?.let { query ->
+        val rows by remember(queryStart, queryEnd, search.trim()) { query(queryStart, queryEnd, search.trim()) }
+            .collectAsState(initial = null)
+        rows
+    }
+    val transactionsForFilters = databaseRows ?: if (wholeHistory) items else currentMonthTransactions
 
     val filtered: List<ExpenseEntity> = transactionsForFilters
         .filter { txn ->
@@ -490,8 +503,8 @@ internal fun TransactionsPage(
             splits = splits,
             selectedCount = selectedIds.size,
             onDismiss = { showChooseSplitDialog = false },
-            onChoose = { split ->
-                onAddToSplit(split, items.filter { it.id in selectedIds && it.transactionType == "INCOME" })
+            onChoose = { split, memberId ->
+                onAddToSplit(split, items.filter { it.id in selectedIds && it.transactionType == "INCOME" }, memberId)
                 showChooseSplitDialog = false
                 selectedIds = emptySet()
                 selectionMode = false

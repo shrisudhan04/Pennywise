@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: what Google's automatic backup and device-to-device transfer copy. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="smart-expense.db" />
+        <include domain="sharedpref" path="merchant_categories.xml" />
+        <include domain="sharedpref" path="merchant_learning.xml" />
+        <include domain="sharedpref" path="deleted_sms.xml" />
+        <include domain="sharedpref" path="pennywise_analytics_goals.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="smart-expense.db" />
+        <include domain="sharedpref" path="merchant_categories.xml" />
+        <include domain="sharedpref" path="merchant_learning.xml" />
+        <include domain="sharedpref" path="deleted_sms.xml" />
+        <include domain="sharedpref" path="pennywise_analytics_goals.xml" />
+    </device-transfer>
+</data-extraction-rules>

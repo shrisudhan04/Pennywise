@@ -23,11 +23,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.smartexpensetracker.data.ExpenseEntity
-import com.smartexpensetracker.data.SplitDao
-import com.smartexpensetracker.data.SplitPaymentEntity
-import com.smartexpensetracker.data.SplitSummary
-import com.smartexpensetracker.data.shareOf
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import com.smartexpensetracker.data.*
 import com.smartexpensetracker.ui.theme.*
 import com.smartexpensetracker.util.money
 import java.text.SimpleDateFormat
@@ -109,7 +107,10 @@ internal fun SplitDropdown(
 // Transaction editor: "Split this expense"
 // ---------------------------------------------------------------------------------------------
 
-/** Split checkbox, split name and people count. The fields are enabled only while Split is ticked. */
+/**
+ * Split checkbox, split name, people count, and each person's name and share. Shares are equal
+ * unless "Unequal shares" is on. The fields are enabled only while Split is ticked.
+ */
 @Composable
 internal fun SplitEditorSection(
     enabled: Boolean,
@@ -118,7 +119,13 @@ internal fun SplitEditorSection(
     onNameChange: (String) -> Unit,
     countText: String,
     onCountChange: (String) -> Unit,
-    totalAmount: Double?
+    totalAmount: Double?,
+    unequal: Boolean,
+    onUnequalChange: (Boolean) -> Unit,
+    names: List<String>,
+    shares: List<String>,
+    onPersonNameChange: (Int, String) -> Unit,
+    onPersonShareChange: (Int, String) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8))
@@ -130,31 +137,55 @@ internal fun SplitEditorSection(
             Text("Split this expense", color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         OutlinedTextField(
-            value = name,
-            onValueChange = onNameChange,
-            enabled = enabled,
-            singleLine = true,
-            label = { Text("Split name") },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            colors = whiteFieldColors()
+            value = name, onValueChange = onNameChange, enabled = enabled, singleLine = true,
+            label = { Text("Split name") }, modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
         )
         OutlinedTextField(
-            value = countText,
-            onValueChange = onCountChange,
-            enabled = enabled,
-            singleLine = true,
+            value = countText, onValueChange = onCountChange, enabled = enabled, singleLine = true,
             label = { Text("Number of people, including you") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            colors = whiteFieldColors()
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
         )
+        val people = countText.toIntOrNull()
+        if (enabled && people != null && people >= 2) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
+                Text("People and shares", color = Ink, fontFamily = LuxurySerif, fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Unequal", color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
+                Switch(checked = unequal, onCheckedChange = onUnequalChange, modifier = Modifier.padding(start = 4.dp))
+            }
+            val equalShare = totalAmount?.takeIf { it > 0 }?.let { shareOf(it, people) }
+            names.take(people).forEachIndexed { i, person ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = if (i == 0) "You" else person,
+                        onValueChange = { onPersonNameChange(i, it) },
+                        enabled = i != 0, singleLine = true,
+                        placeholder = { Text("Person ${i + 1}") },
+                        modifier = Modifier.weight(1.4f), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+                    )
+                    OutlinedTextField(
+                        value = if (unequal) shares.getOrElse(i) { "" } else equalShare?.let { money(it) } ?: "",
+                        onValueChange = { onPersonShareChange(i, it) },
+                        enabled = unequal, singleLine = true,
+                        placeholder = { Text("₹") }, prefix = { Text("₹") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+                    )
+                }
+            }
+        }
         if (enabled) {
-            val people = countText.toIntOrNull()
             val text = when {
                 people == null || people < 2 -> "Enter 2 or more people."
                 totalAmount == null || totalAmount <= 0 -> "Enter the total bill above."
+                unequal -> {
+                    val sum = shares.take(people).sumOf { it.toDoubleOrNull() ?: 0.0 }
+                    val mine = shares.firstOrNull()?.toDoubleOrNull() ?: 0.0
+                    if (kotlin.math.abs(sum - totalAmount) <= 0.01) "Your share: ₹${money(mine)} of ₹${money(totalAmount)}. The transaction will show your share."
+                    else "Shares add up to ₹${money(sum)}; the bill is ₹${money(totalAmount)}."
+                }
                 else -> "Your share: ₹${money(shareOf(totalAmount, people))} of ₹${money(totalAmount)} " +
                         "(1 of $people). The transaction will show your share."
             }
@@ -164,14 +195,58 @@ internal fun SplitEditorSection(
     }
 }
 
-/** For an income: "Payment for a split" and the unclosed split it pays into. */
+/** "Paid by": the people of a split, unpaid first. Null = not specified. */
+@Composable
+internal fun MemberDropdown(
+    members: List<MemberStatus>,
+    chosenId: Long?,
+    onChoose: (Long?) -> Unit,
+    enabled: Boolean = true
+) {
+    val options = members.filter { !it.member.isMe && it.member.id > 0 }.sortedBy { it.paid }
+    if (options.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    val chosen = options.firstOrNull { it.member.id == chosenId }
+    ExposedDropdownMenuBox(expanded = expanded && enabled, onExpandedChange = { if (enabled) expanded = it }) {
+        OutlinedTextField(
+            value = chosen?.let { "${it.member.name} · ₹${money(it.member.share)}" } ?: "Not specified",
+            onValueChange = {}, readOnly = true, enabled = enabled, singleLine = true,
+            label = { Text("Paid by") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
+            modifier = Modifier.menuAnchor(type = MenuAnchorType.PrimaryNotEditable, enabled = enabled).fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+        )
+        ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false },
+            modifier = Modifier.background(Color.White)) {
+            DropdownMenuItem(text = { Text("Not specified", color = Muted) }, onClick = { onChoose(null); expanded = false })
+            options.forEach { status ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(status.member.name, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold, color = Ink)
+                            Text(
+                                (if (status.paid) "Paid · " else "Owes · ") + "₹${money(status.member.share)}",
+                                color = if (status.paid) Green else Muted, fontSize = 11.sp
+                            )
+                        }
+                    },
+                    onClick = { onChoose(status.member.id); expanded = false }
+                )
+            }
+        }
+    }
+}
+
+/** For an income: "Payment for a split", the unclosed split it pays into, and who paid. */
 @Composable
 internal fun SplitPaymentEditorSection(
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     splits: List<SplitSummary>,
     chosenSplitId: Long?,
-    onChoose: (SplitSummary) -> Unit
+    onChoose: (SplitSummary) -> Unit,
+    chosenMemberId: Long? = null,
+    onChooseMember: (Long?) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8))
@@ -182,12 +257,9 @@ internal fun SplitPaymentEditorSection(
             Checkbox(checked = enabled, onCheckedChange = onEnabledChange)
             Text("Payment for a split", color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
-        SplitDropdown(
-            splits = splits,
-            chosen = splits.firstOrNull { it.split.id == chosenSplitId },
-            onChoose = onChoose,
-            enabled = enabled
-        )
+        val chosen = splits.firstOrNull { it.split.id == chosenSplitId }
+        SplitDropdown(splits = splits, chosen = chosen, onChoose = onChoose, enabled = enabled)
+        if (enabled && chosen != null) MemberDropdown(chosen.members, chosenMemberId, onChooseMember)
         if (enabled) {
             Text("Counts as one more person paid, and not as income or net flow.", color = Muted,
                 fontFamily = LuxurySerif, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(horizontal = 6.dp))
@@ -201,13 +273,15 @@ internal fun SplitPaymentEditorSection(
 
 /**
  * Links each selected transaction to [split] as a repayment. Skips the split source transactions
- * and transactions already linked to a split. Returns a message for the user.
+ * and transactions already linked to a split. [memberId] says who paid (single selection only).
+ * Returns a message for the user.
  */
 internal suspend fun addTransactionsToSplit(
     splitDao: SplitDao,
     split: SplitSummary,
     selected: List<ExpenseEntity>,
-    allSplits: List<SplitSummary>
+    allSplits: List<SplitSummary>,
+    memberId: Long? = null
 ): String {
     val sourceIds = allSplits.map { it.split.transactionId }.toSet()
     var added = 0
@@ -222,7 +296,8 @@ internal suspend fun addTransactionsToSplit(
                 splitId = split.split.id,
                 transactionId = transaction.id,
                 amount = transaction.amount,
-                note = transaction.receiver.ifBlank { transaction.merchant }
+                note = transaction.receiver.ifBlank { transaction.merchant },
+                memberId = memberId.takeIf { selected.size == 1 }
             )
         )
         if (id == -1L) skipped++ else added++
@@ -233,16 +308,18 @@ internal suspend fun addTransactionsToSplit(
     }
 }
 
-/** Pick an ongoing split for the transactions selected in the Transactions tab. */
+/** Pick an ongoing split (and, for one transaction, who paid) for the selected transactions. */
 @Composable
 internal fun ChooseSplitDialog(
     splits: List<SplitSummary>,
     selectedCount: Int,
     onDismiss: () -> Unit,
-    onChoose: (SplitSummary) -> Unit
+    onChoose: (SplitSummary, Long?) -> Unit
 ) {
     val ongoing = splits.filterNot { it.isSettled }
     var chosenId by remember { mutableStateOf(ongoing.firstOrNull()?.split?.id) }
+    var memberId by remember { mutableStateOf<Long?>(null) }
+    val chosen = ongoing.firstOrNull { it.split.id == chosenId }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(16.dp),
@@ -250,31 +327,24 @@ internal fun ChooseSplitDialog(
         title = { Text("Add to split", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
         text = {
             if (ongoing.isEmpty()) {
-                Text(
-                    "No ongoing splits. Open an expense, tick \"Split this expense\" and save it first.",
-                    color = Muted, fontFamily = LuxurySerif
-                )
+                Text("No ongoing splits. Open an expense, tick \"Split this expense\" and save it first.",
+                    color = Muted, fontFamily = LuxurySerif)
             } else {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "$selectedCount selected transaction(s) will count as payments for the split and " +
                                 "will not count in income or net flow.",
                         color = Muted, fontFamily = LuxurySerif, fontSize = 12.sp
                     )
-                    Spacer(Modifier.height(10.dp))
-                    SplitDropdown(
-                        splits = ongoing,
-                        chosen = ongoing.firstOrNull { it.split.id == chosenId },
-                        onChoose = { chosenId = it.split.id }
-                    )
+                    SplitDropdown(splits = ongoing, chosen = chosen, onChoose = { chosenId = it.split.id; memberId = null })
+                    if (selectedCount == 1 && chosen != null) MemberDropdown(chosen.members, memberId, { memberId = it })
                 }
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = ongoing.isNotEmpty() && chosenId != null,
-                onClick = { ongoing.firstOrNull { it.split.id == chosenId }?.let(onChoose) }
-            ) { Text("Add split", color = Coral) }
+            TextButton(enabled = chosen != null, onClick = { chosen?.let { onChoose(it, memberId) } }) {
+                Text("Add split", color = Coral)
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
@@ -284,11 +354,14 @@ internal fun ChooseSplitDialog(
 // Analytics: Splits section
 // ---------------------------------------------------------------------------------------------
 
-/** "Splits" header with the Add Split button, then one card per split. */
+/** "Splits" header with the Add Split button, suggested payments, then one card per split. */
 internal fun LazyListScope.splitsSection(
     splits: List<SplitSummary>,
+    suggestions: List<SplitSuggestion>,
     onAddSplit: () -> Unit,
-    onOpenSplit: (SplitSummary) -> Unit
+    onOpenSplit: (SplitSummary) -> Unit,
+    onAcceptSuggestion: (SplitSuggestion) -> Unit,
+    onDismissSuggestion: (SplitSuggestion) -> Unit
 ) {
     item(key = "splits_header") {
         Row(
@@ -309,6 +382,9 @@ internal fun LazyListScope.splitsSection(
             }
         }
     }
+    items(suggestions, key = { "split-suggestion-${it.transaction.id}" }) { suggestion ->
+        SuggestionCard(suggestion, onAccept = { onAcceptSuggestion(suggestion) }, onDismiss = { onDismissSuggestion(suggestion) })
+    }
     if (splits.isEmpty()) {
         item(key = "splits_empty") {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
@@ -322,6 +398,24 @@ internal fun LazyListScope.splitsSection(
     }
     items(splits, key = { "split-${it.split.id}" }) { summary ->
         SplitCard(summary, onClick = { onOpenSplit(summary) })
+    }
+}
+
+@Composable
+private fun SuggestionCard(suggestion: SplitSuggestion, onAccept: () -> Unit, onDismiss: () -> Unit) {
+    val tx = suggestion.transaction
+    val who = suggestion.member?.name ?: tx.receiver.ifBlank { tx.merchant }
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF6EE)), shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Lightbulb, contentDescription = null, tint = Green, modifier = Modifier.size(18.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text("₹${money(tx.amount)} from $who", color = Ink, fontFamily = LuxurySerif, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Looks like a share of ${suggestion.split.split.name}", color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
+            }
+            TextButton(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("No", color = Muted, fontSize = 12.sp) }
+            TextButton(onClick = onAccept, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Add", color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+        }
     }
 }
 
@@ -358,22 +452,29 @@ private fun SplitCard(summary: SplitSummary, onClick: () -> Unit) {
                 else "₹${money(summary.collected)} of ₹${money(split.totalAmount)} collected",
                 color = if (summary.isSettled) Green else Muted, fontFamily = LuxurySerif, fontSize = 10.sp
             )
+            val waiting = summary.unpaid.map { it.member.name }
+            if (waiting.isNotEmpty()) {
+                Text("Waiting on ${waiting.joinToString(", ")}", color = Muted, fontFamily = LuxurySerif, fontSize = 10.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
 
-/** Analytics "Add Split": record a payment (e.g. cash) against a split. */
+/** Analytics "Add Split": record a payment (e.g. cash) against a split, and who paid it. */
 @Composable
 internal fun AddSplitPaymentDialog(
     splits: List<SplitSummary>,
     onDismiss: () -> Unit,
-    onSave: (SplitSummary, Double) -> Unit
+    onSave: (SplitSummary, Long?, Double) -> Unit
 ) {
     val ongoing = splits.filterNot { it.isSettled }
     var chosen by remember { mutableStateOf(ongoing.firstOrNull()) }
-    var amountText by remember(chosen) {
-        // Suggest one person's share.
-        mutableStateOf(chosen?.myShare?.let { money(it).replace(",", "") } ?: "")
+    var memberId by remember { mutableStateOf<Long?>(null) }
+    var amountText by remember(chosen, memberId) {
+        // Suggest the chosen person's share, or an equal share.
+        val share = chosen?.members?.firstOrNull { it.member.id == memberId }?.member?.share ?: chosen?.myShare
+        mutableStateOf(share?.let { money(it).replace(",", "") } ?: "")
     }
     val amount = amountText.toDoubleOrNull()
 
@@ -384,22 +485,17 @@ internal fun AddSplitPaymentDialog(
         title = { Text("Add split payment", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
         text = {
             if (ongoing.isEmpty()) {
-                Text(
-                    "No ongoing splits. Open an expense in Transactions, tick \"Split this expense\" and save it first.",
-                    color = Muted, fontFamily = LuxurySerif
-                )
+                Text("No ongoing splits. Open an expense in Transactions, tick \"Split this expense\" and save it first.",
+                    color = Muted, fontFamily = LuxurySerif)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SplitDropdown(splits = ongoing, chosen = chosen, onChoose = { chosen = it })
+                    SplitDropdown(splits = ongoing, chosen = chosen, onChoose = { chosen = it; memberId = null })
+                    chosen?.let { MemberDropdown(it.members, memberId, { id -> memberId = id }) }
                     OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it },
-                        singleLine = true,
+                        value = amountText, onValueChange = { amountText = it }, singleLine = true,
                         label = { Text("Amount received ₹") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = whiteFieldColors()
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
                     )
                     Text("Counts as one more person paid.", color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
                 }
@@ -408,32 +504,51 @@ internal fun AddSplitPaymentDialog(
         confirmButton = {
             TextButton(
                 enabled = chosen != null && amount != null && amount > 0,
-                onClick = { onSave(chosen!!, amount!!) }
+                onClick = { onSave(chosen!!, memberId, amount!!) }
             ) { Text("Add", color = Coral) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
-/** Payments received for one split, searchable. */
+/** Opens the share sheet (WhatsApp, SMS…) with a friendly reminder for one person. */
+internal fun shareReminder(context: android.content.Context, summary: SplitSummary, member: SplitMemberEntity) {
+    val first = member.name.substringBefore(' ').takeIf { !member.name.startsWith("Person ") }
+    val text = buildString {
+        append(if (first != null) "Hi $first, " else "Hi, ")
+        append("a reminder for ${summary.split.name}: your share is ₹${money(member.share)}")
+        append(" (bill ₹${money(summary.split.totalAmount)}, split ${summary.split.peopleCount} ways). Thanks!")
+    }
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(send, "Send reminder").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** One split: who still owes (with Remind and Mark paid), then its payments, searchable. */
 @Composable
 internal fun SplitDetailsDialog(
     summary: SplitSummary,
     allTransactions: List<ExpenseEntity>,
     onDismiss: () -> Unit,
-    onRemovePayment: (SplitPaymentEntity) -> Unit
+    onRemovePayment: (SplitPaymentEntity) -> Unit,
+    onMarkPaid: (SplitMemberEntity) -> Unit
 ) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     val byId = remember(allTransactions) { allTransactions.associateBy { it.id } }
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val memberNames = summary.members.associate { it.member.id to it.member.name }
 
     data class PaymentLine(val payment: SplitPaymentEntity, val title: String, val amount: Double, val date: Long, val detail: String)
 
     val rows = summary.payments.map { payment ->
         val linked = payment.transactionId?.let { byId[it] }
+        val who = payment.memberId?.let { memberNames[it] }
         PaymentLine(
             payment = payment,
-            title = linked?.let { it.receiver.ifBlank { it.merchant } } ?: payment.note.ifBlank { "Payment" },
+            title = who ?: linked?.let { it.receiver.ifBlank { it.merchant } } ?: payment.note.ifBlank { "Payment" },
             amount = linked?.amount ?: payment.amount,
             date = linked?.transactionDate ?: payment.createdAt,
             detail = if (linked != null) linked.paymentMethod.ifBlank { "Transaction" } else "Recorded manually"
@@ -460,49 +575,85 @@ internal fun SplitDetailsDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LinearProgressIndicator(
-                    progress = { summary.progress },
-                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)),
-                    color = if (summary.isSettled) Green else Coral,
-                    trackColor = Color(0xFFF0E9E3)
-                )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    placeholder = { Text("Search payments") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = whiteFieldColors()
-                )
-                if (shown.isEmpty()) {
-                    Text(
-                        if (rows.isEmpty()) "No payments yet. In Transactions, select the payments you received " +
-                                "and tap \"Add split\", or use Add Split here for cash."
-                        else "No payments match \"$needle\".",
-                        color = Muted, fontFamily = LuxurySerif, fontSize = 12.sp,
-                        modifier = Modifier.padding(vertical = 12.dp)
+            LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    LinearProgressIndicator(
+                        progress = { summary.progress },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)),
+                        color = if (summary.isSettled) Green else Coral,
+                        trackColor = Color(0xFFF0E9E3)
                     )
-                } else {
-                    LazyColumn(Modifier.heightIn(max = 340.dp)) {
-                        items(shown, key = { it.payment.id }) { row ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(row.title, color = Ink, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${dateFormat.format(Date(row.date))} · ${row.detail}", color = Muted,
-                                        fontFamily = LuxurySerif, fontSize = 11.sp)
-                                }
-                                Text("₹${money(row.amount)}", color = Green, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold)
-                                IconButton(onClick = { onRemovePayment(row.payment) }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Remove payment from split", tint = Muted,
-                                        modifier = Modifier.size(16.dp))
+                }
+                item { Text("People", color = Ink, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+                items(summary.members, key = { "m-${it.member.id}" }) { status ->
+                    val m = status.member
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            if (status.paid) Icons.Default.CheckCircle else Icons.Default.Schedule, contentDescription = null,
+                            tint = if (status.paid) Green else Muted, modifier = Modifier.size(16.dp)
+                        )
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(m.name, color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                when {
+                                    m.isMe -> "Your share ₹${money(m.share)}"
+                                    status.paid -> "Paid ₹${money(status.paidAmount)} of ₹${money(m.share)}"
+                                    else -> "Owes ₹${money(m.share)}"
+                                },
+                                color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp
+                            )
+                        }
+                        if (!m.isMe && !status.paid && !summary.isSettled) {
+                            IconButton(onClick = { shareReminder(context, summary, m) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.Send, contentDescription = "Send ${m.name} a reminder", tint = Coral, modifier = Modifier.size(18.dp))
+                            }
+                            if (m.id > 0) {
+                                TextButton(onClick = { onMarkPaid(m) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                    Text("Paid", color = Green, fontSize = 12.sp)
                                 }
                             }
-                            HorizontalDivider(color = Muted.copy(alpha = 0.15f))
                         }
+                    }
+                }
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Payments", color = Ink, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+                item {
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        placeholder = { Text("Search payments") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+                    )
+                }
+                if (shown.isEmpty()) {
+                    item {
+                        Text(
+                            if (rows.isEmpty()) "No payments yet. In Transactions, select the payments you received " +
+                                    "and tap \"Add split\", or use Add Split here for cash."
+                            else "No payments match \"$needle\".",
+                            color = Muted, fontFamily = LuxurySerif, fontSize = 12.sp,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                }
+                items(shown, key = { "p-${it.payment.id}" }) { row ->
+                    Column {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(row.title, color = Ink, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${dateFormat.format(Date(row.date))} · ${row.detail}", color = Muted,
+                                    fontFamily = LuxurySerif, fontSize = 11.sp)
+                            }
+                            Text("₹${money(row.amount)}", color = Green, fontFamily = LuxurySerif, fontWeight = FontWeight.SemiBold)
+                            IconButton(onClick = { onRemovePayment(row.payment) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove payment from split", tint = Muted,
+                                    modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        HorizontalDivider(color = Muted.copy(alpha = 0.15f))
                     }
                 }
             }

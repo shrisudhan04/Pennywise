@@ -5,7 +5,10 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "expenses", indices = [Index(value = ["smsHash"], unique = true)])
+@Entity(
+    tableName = "expenses",
+    indices = [Index(value = ["smsHash"], unique = true), Index(value = ["transactionDate"])]
+)
 data class ExpenseEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val amount: Double,
@@ -42,8 +45,12 @@ data class RecurringEntity(
     val amount: Double,
     val category: String,
     val frequency: String = "Monthly",
+    /** Next due date. Advanced by [frequency] each time the payment is added. */
     val nextDate: Long = System.currentTimeMillis(),
-    val reminderEnabled: Boolean = true
+    /** Notify the day before it is due. */
+    val reminderEnabled: Boolean = true,
+    /** Add the transaction automatically on the due date. */
+    @ColumnInfo(defaultValue = "1") val autoAdd: Boolean = true
 )
 
 /**

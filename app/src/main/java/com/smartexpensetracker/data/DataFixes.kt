@@ -26,5 +26,12 @@ object DataFixes {
             }
             prefs.edit { putBoolean("sms_categories_v2", true) }
         }
+        if (!prefs.getBoolean("person_not_merchant_v1", false)) {
+            // Transactions imported before "Is merchant" existed: UPI transfers to people are not merchants.
+            db.expenseDao().getAll()
+                .filter { it.isFromSms && it.isMerchant && PartyKind.looksLikePerson(it.receiver.ifBlank { it.merchant }) }
+                .forEach { db.expenseDao().setMerchantFlag(it.id, false) }
+            prefs.edit { putBoolean("person_not_merchant_v1", true) }
+        }
     }
 }

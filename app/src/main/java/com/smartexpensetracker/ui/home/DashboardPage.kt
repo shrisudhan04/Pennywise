@@ -128,6 +128,33 @@ internal fun DashboardPage(
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh SMS transactions", tint = Purple)
                         }
                     }
+                    // Budgets, Recurring payments, Categories and Settings (app lock, backup).
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        Surface(
+                            modifier = Modifier.size(42.dp).clickable { menuOpen = true },
+                            shape = RoundedCornerShape(15.dp),
+                            color = Color.White
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Menu, contentDescription = "More pages", tint = Color(0xFF806F63))
+                            }
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color.White)) {
+                            listOf(
+                                "Budgets" to Icons.Default.Savings,
+                                "Recurring" to Icons.Default.Autorenew,
+                                "Categories" to Icons.Default.Category,
+                                "Settings" to Icons.Default.Settings
+                            ).forEach { (destination, icon) ->
+                                DropdownMenuItem(
+                                    text = { Text(if (destination == "Recurring") "Recurring payments" else destination, fontFamily = LuxurySerif, color = Ink) },
+                                    leadingIcon = { Icon(icon, contentDescription = null, tint = Purple) },
+                                    onClick = { menuOpen = false; onNavigate(destination) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

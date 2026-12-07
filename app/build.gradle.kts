@@ -10,9 +10,9 @@ android {
     defaultConfig {
         applicationId = "com.smartexpensetracker"
         minSdk = 26
-        targetSdk = 28
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 35
+        versionCode = 2
+        versionName = "1.1"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -20,6 +20,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // The exported schemas are read by MigrationTest.
+    sourceSets["test"].resources.srcDir("$projectDir/schemas")
+}
+ksp {
+    // One JSON file per database version: the record each migration is tested against.
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
@@ -41,4 +47,6 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     testImplementation("junit:junit:4.13.2")
+    // Real SQLite on the JVM for MigrationTest (already used by the Room compiler).
+    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
 }

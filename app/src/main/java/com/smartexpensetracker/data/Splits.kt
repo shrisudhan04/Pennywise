@@ -3,11 +3,13 @@ package com.smartexpensetracker.data
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
- * A shared expense. The source transaction's `amount` holds only the user's share
- * (totalAmount / peopleCount); the full bill is kept here so the split can be edited or undone.
+ * A shared expense. The source transaction's `amount` holds only the user's share; the full bill
+ * is kept here so the split can be edited or undone. Who shares it, and how much each owes, is in
+ * [SplitMemberEntity].
  */
 @Entity(tableName = "splits", indices = [Index(value = ["transactionId"], unique = true)])
 data class SplitEntity(
@@ -19,10 +21,21 @@ data class SplitEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+/** One person in a split, the user included (`isMe`). Shares may differ between people. */
+@Entity(tableName = "split_members", indices = [Index(value = ["splitId"])])
+data class SplitMemberEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val splitId: Long,
+    val name: String,
+    val share: Double,
+    val isMe: Boolean = false,
+    val position: Int = 0
+)
+
 /**
- * Money received from one person for a split. Either a linked transaction (`transactionId`),
- * which is then left out of income and net-flow totals, or a manual entry such as cash
- * (`transactionId` null). Each payment counts as one person paid.
+ * Money received for a split. Either a linked transaction (`transactionId`), which is then left
+ * out of income and net-flow totals, or a manual entry such as cash (`transactionId` null).
+ * `memberId` says who paid, when known; a payment without one still counts as one person paid.
  */
 @Entity(
     tableName = "split_payments",
@@ -34,45 +47,137 @@ data class SplitPaymentEntity(
     val transactionId: Long? = null,
     val amount: Double,
     val note: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val memberId: Long? = null
 )
+
+/** A person and a share, as typed in the editor, before it is saved. */
+data class MemberDraft(val name: String, val share: Double)
+
+data class MemberStatus(val member: SplitMemberEntity, val paid: Boolean, val paidAmount: Double)
 
 /** A split ready to display: progress counts the user as the first person paid. */
 data class SplitSummary(
     val split: SplitEntity,
     val source: ExpenseEntity?,
     val payments: List<SplitPaymentEntity>,
+    val members: List<MemberStatus>,
     val paidPeople: Int,
     val collected: Double
 ) {
-    val myShare: Double get() = shareOf(split.totalAmount, split.peopleCount)
+    val myShare: Double
+        get() = members.firstOrNull { it.member.isMe }?.member?.share ?: shareOf(split.totalAmount, split.peopleCount)
     val isSettled: Boolean get() = paidPeople >= split.peopleCount
     val progress: Float get() = (paidPeople.toFloat() / split.peopleCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+    /** Other people who have not paid. Unnamed payments (cash with no name) are not matched here. */
+    val unpaid: List<MemberStatus> get() = if (isSettled) emptyList() else members.filter { !it.member.isMe && !it.paid }
+
+    /** Saved members only (id > 0): ones a payment can be linked to. */
+    val linkableMembers: List<SplitMemberEntity> get() = members.map { it.member }.filter { it.id > 0 && !it.isMe }
 }
 
 /** The user's share of a bill, rounded to paise. */
 fun shareOf(total: Double, people: Int): Double =
     if (people <= 0) total else (total / people * 100.0).roundToLong() / 100.0
 
+/** "You" plus "Person 2…n", each with an equal share. */
+fun equalMemberDrafts(total: Double, people: Int, names: List<String> = emptyList()): List<MemberDraft> =
+    (0 until people.coerceAtLeast(1)).map { i ->
+        MemberDraft(
+            name = names.getOrNull(i)?.takeIf { it.isNotBlank() } ?: if (i == 0) "You" else "Person ${i + 1}",
+            share = shareOf(total, people)
+        )
+    }
+
+/** Members for a split saved before names and shares existed (not stored; negative ids). */
+internal fun defaultMembers(split: SplitEntity): List<SplitMemberEntity> =
+    equalMemberDrafts(split.totalAmount, split.peopleCount).mapIndexed { i, d ->
+        SplitMemberEntity(id = -(i + 1L), splitId = split.id, name = d.name, share = d.share, isMe = i == 0, position = i)
+    }
+
 fun buildSplitSummaries(
     splits: List<SplitEntity>,
     payments: List<SplitPaymentEntity>,
-    transactions: List<ExpenseEntity>
+    transactions: List<ExpenseEntity>,
+    members: List<SplitMemberEntity> = emptyList()
 ): List<SplitSummary> {
     val byId = transactions.associateBy { it.id }
     val paymentsBySplit = payments.groupBy { it.splitId }
+    val membersBySplit = members.groupBy { it.splitId }
+    // A linked payment counts the transaction's current amount, so later edits are reflected.
+    val amountOf = { p: SplitPaymentEntity -> p.transactionId?.let { byId[it]?.amount } ?: p.amount }
     return splits.map { split ->
         val own = paymentsBySplit[split.id].orEmpty().sortedByDescending { it.createdAt }
-        val myShare = shareOf(split.totalAmount, split.peopleCount)
+        val people = membersBySplit[split.id]?.sortedBy { it.position }?.takeIf { it.isNotEmpty() } ?: defaultMembers(split)
+        val knownIds = people.map { it.id }.toSet()
+        val byMember = own.filter { it.memberId != null && it.memberId in knownIds }.groupBy { it.memberId }
+        val statuses = people.map { m ->
+            if (m.isMe) MemberStatus(m, true, m.share)
+            else byMember[m.id].orEmpty().let { MemberStatus(m, it.isNotEmpty(), it.sumOf(amountOf)) }
+        }
+        val unnamed = own.count { it.memberId == null || it.memberId !in knownIds }
+        val myShare = people.firstOrNull { it.isMe }?.share ?: shareOf(split.totalAmount, split.peopleCount)
         SplitSummary(
             split = split,
             source = byId[split.transactionId],
             payments = own,
-            paidPeople = (1 + own.size).coerceAtMost(split.peopleCount),
-            // A linked payment counts the transaction's current amount, so later edits are reflected.
-            collected = myShare + own.sumOf { payment ->
-                payment.transactionId?.let { byId[it]?.amount } ?: payment.amount
-            }
+            members = statuses,
+            paidPeople = (statuses.count { it.paid } + unnamed).coerceAtMost(split.peopleCount),
+            collected = myShare + own.sumOf(amountOf)
         )
     }.sortedWith(compareBy<SplitSummary> { it.isSettled }.thenByDescending { it.split.createdAt })
+}
+
+/** An income that looks like someone's share of an unclosed split. */
+data class SplitSuggestion(val transaction: ExpenseEntity, val split: SplitSummary, val member: SplitMemberEntity?)
+
+private const val DAY_MS = 24L * 60 * 60 * 1000
+
+/**
+ * Incomes not yet linked to a split whose amount matches an unpaid person's share (within
+ * [tolerance] rupees), received on or after the bill. A person whose name appears in the
+ * transaction is preferred. Newest first, at most [limit].
+ */
+fun suggestSplitPayments(
+    splits: List<SplitSummary>,
+    transactions: List<ExpenseEntity>,
+    linkedTransactionIds: Set<Long>,
+    dismissedTransactionIds: Set<Long> = emptySet(),
+    tolerance: Double = 1.0,
+    limit: Int = 5
+): List<SplitSuggestion> {
+    val open = splits.filter { !it.isSettled && it.unpaid.isNotEmpty() }
+    if (open.isEmpty()) return emptyList()
+    val sourceIds = splits.map { it.split.transactionId }.toSet()
+    return transactions.asSequence()
+        .filter {
+            it.transactionType == "INCOME" && it.id !in linkedTransactionIds &&
+                    it.id !in sourceIds && it.id !in dismissedTransactionIds
+        }
+        .sortedByDescending { it.transactionDate }
+        .mapNotNull { tx -> suggestionFor(tx, open, tolerance) }
+        .take(limit)
+        .toList()
+}
+
+private fun suggestionFor(tx: ExpenseEntity, open: List<SplitSummary>, tolerance: Double): SplitSuggestion? {
+    val party = "${tx.receiver} ${tx.merchant}".lowercase()
+    val candidates = open.filter { s ->
+        val billDate = s.source?.transactionDate ?: (s.split.createdAt - 7 * DAY_MS)
+        tx.transactionDate >= billDate - DAY_MS
+    }
+    var fallback: SplitSuggestion? = null
+    for (s in candidates) {
+        val matching = s.unpaid.filter { abs(it.member.share - tx.amount) <= tolerance }
+        val named = matching.firstOrNull { m ->
+            val first = m.member.name.trim().lowercase().substringBefore(' ')
+            first.length >= 3 && !m.member.name.startsWith("Person ") && party.contains(first)
+        }
+        if (named != null) return SplitSuggestion(tx, s, named.member.takeIf { it.id > 0 })
+        if (fallback == null && matching.isNotEmpty()) {
+            fallback = SplitSuggestion(tx, s, matching.first().member.takeIf { it.id > 0 })
+        }
+    }
+    return fallback
 }

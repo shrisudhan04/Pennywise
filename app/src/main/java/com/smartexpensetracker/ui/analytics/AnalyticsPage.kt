@@ -29,6 +29,8 @@ import com.smartexpensetracker.ui.merchants.*
 import com.smartexpensetracker.ui.splits.*
 import com.smartexpensetracker.ui.theme.*
 import com.smartexpensetracker.util.*
+import com.smartexpensetracker.automation.MonthSummary
+import com.smartexpensetracker.automation.summarizeMonth
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.UUID
@@ -40,9 +42,18 @@ internal fun AnalyticsPage(
     total: Double,
     splits: List<SplitSummary> = emptyList(),
     allTransactions: List<ExpenseEntity> = items,
-    onAddSplitPayment: (SplitSummary, Double) -> Unit = { _, _ -> },
-    onRemoveSplitPayment: (SplitPaymentEntity) -> Unit = {}
+    suggestions: List<SplitSuggestion> = emptyList(),
+    onAddSplitPayment: (SplitSummary, Long?, Double) -> Unit = { _, _, _ -> },
+    onRemoveSplitPayment: (SplitPaymentEntity) -> Unit = {},
+    onMarkPaid: (SplitSummary, SplitMemberEntity) -> Unit = { _, _ -> },
+    onAcceptSuggestion: (SplitSuggestion) -> Unit = {},
+    onDismissSuggestion: (SplitSuggestion) -> Unit = {}
 ) {
+    // This month so far, and last month in full, compared with the month before each.
+    val monthSummaries = remember(items) {
+        val now = System.currentTimeMillis()
+        summarizeMonth(items, now, 0) to summarizeMonth(items, now, 1)
+    }
     var showAddSplitPayment by remember { mutableStateOf(false) }
     var openedSplitId by remember { mutableStateOf<Long?>(null) }
     var selectedTab by remember { mutableStateOf("By Categories") }
@@ -118,6 +129,7 @@ internal fun AnalyticsPage(
         item {
             Text("Analytics", color = Ink, fontFamily = LuxurySerif, fontSize = 30.sp, fontWeight = FontWeight.Medium)
         }
+        item(key = "month_summary") { MonthSummaryCard(monthSummaries.first, monthSummaries.second) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("By Categories", "Dynamics", "Net Income").forEach { tab ->
@@ -408,8 +420,11 @@ internal fun AnalyticsPage(
                 }
                 splitsSection(
                     splits = splits,
+                    suggestions = suggestions,
                     onAddSplit = { showAddSplitPayment = true },
-                    onOpenSplit = { openedSplitId = it.split.id }
+                    onOpenSplit = { openedSplitId = it.split.id },
+                    onAcceptSuggestion = onAcceptSuggestion,
+                    onDismissSuggestion = onDismissSuggestion
                 )
             }
             "Dynamics" -> {
@@ -477,8 +492,8 @@ internal fun AnalyticsPage(
         AddSplitPaymentDialog(
             splits = splits,
             onDismiss = { showAddSplitPayment = false },
-            onSave = { split, amount ->
-                onAddSplitPayment(split, amount)
+            onSave = { split, memberId, amount ->
+                onAddSplitPayment(split, memberId, amount)
                 showAddSplitPayment = false
             }
         )
@@ -490,7 +505,8 @@ internal fun AnalyticsPage(
             summary = summary,
             allTransactions = allTransactions,
             onDismiss = { openedSplitId = null },
-            onRemovePayment = onRemoveSplitPayment
+            onRemovePayment = onRemoveSplitPayment,
+            onMarkPaid = { member -> onMarkPaid(summary, member) }
         )
     }
 
@@ -749,3 +765,27 @@ internal fun AnalyticsPage(
     }
 }
 
+
+/** "This month so far" next to last month, each against the month before, with top categories. */
+@Composable
+private fun MonthSummaryCard(current: MonthSummary, last: MonthSummary) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf("This month" to current, last.label.substringBefore(" ") to last).forEach { (title, summary) ->
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
+                    Text("₹${money(summary.spent)}", color = Ink, fontFamily = LuxurySerif, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    summary.changePercent?.let { change ->
+                        Text(
+                            (if (change >= 0) "▲ $change%" else "▼ ${-change}%") + " vs ${summary.previousLabel.substringBefore(" ")}",
+                            color = if (change > 0) Coral else Green, fontFamily = LuxurySerif, fontSize = 11.sp
+                        )
+                    }
+                    summary.topCategories.take(2).forEach { (category, amount) ->
+                        Text("$category ₹${money(amount)}", color = Muted, fontFamily = LuxurySerif, fontSize = 10.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
