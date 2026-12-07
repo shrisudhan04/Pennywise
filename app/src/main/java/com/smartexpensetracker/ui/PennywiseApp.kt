@@ -38,7 +38,10 @@ import com.smartexpensetracker.sms.*
 import com.smartexpensetracker.ui.analytics.*
 import com.smartexpensetracker.ui.budgets.*
 import com.smartexpensetracker.ui.categories.*
+import com.smartexpensetracker.ui.editor.GoalProgress
 import com.smartexpensetracker.ui.editor.TransactionEditorDialog
+import com.smartexpensetracker.ui.editor.TransactionEditorState
+import com.smartexpensetracker.ui.editor.previewMyAmount
 import com.smartexpensetracker.ui.home.*
 import com.smartexpensetracker.ui.merchants.*
 import com.smartexpensetracker.ui.recurring.*
@@ -63,11 +66,12 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
     val splitRows by vm.splits.collectAsState()
     val splitPayments by vm.splitPayments.collectAsState()
     val splitMembers by vm.splitMembers.collectAsState()
+    val splitBills by vm.splitBills.collectAsState()
     // A budget belongs to the month it was created in (monthKey "yyyy-MM").
     val currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
     val budgets = allBudgets.filter { it.monthKey == currentMonthKey }
-    val splitSummaries = remember(splitRows, splitPayments, transactions, splitMembers) {
-        buildSplitSummaries(splitRows, splitPayments, transactions, splitMembers)
+    val splitSummaries = remember(splitRows, splitPayments, transactions, splitMembers, splitBills) {
+        buildSplitSummaries(splitRows, splitPayments, transactions, splitMembers, splitBills)
     }
     // Transactions linked to a split as a friend's repayment: shown struck out, never counted
     // in income, expenses or net flow.
@@ -204,7 +208,7 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                             "Analytics" -> Icons.Default.BarChart
                             else -> Icons.Default.Storefront
                         }
-                        val selected = vm.page == destination
+                        val selected = (if (vm.page in MenuPages) "Home" else vm.page) == destination
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -233,7 +237,8 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
             modifier = Modifier.fillMaxSize().padding(scaffoldPadding).padding(horizontal = 16.dp)
         ) {
             Spacer(Modifier.height(12.dp))
-            when (vm.page) {
+            // The ☰ menu pages open as pop-ups over Home.
+            when (if (vm.page in MenuPages) "Home" else vm.page) {
                 "Transactions" -> TransactionsPage(
                     transactions, search, context = activity, onSearch = { search = it },
                     onDelete = { id -> scope.launch { vm.deleteTransaction(id) } },
@@ -250,6 +255,9 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                     onAddToSplit = { split, selected, memberId ->
                         scope.launch { toast(vm.addToSplit(split, selected, memberId, splitSummaries)) }
                     },
+                    onSplitSpends = { selected, existing, name, people, names ->
+                        scope.launch { toast(vm.splitSpends(selected, existing, name, people, names)) }
+                    },
                     queryTransactions = vm::filteredTransactions
                 )
                 "Analytics" -> AnalyticsPage(
@@ -263,19 +271,6 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                     onAcceptSuggestion = { suggestion -> scope.launch { toast(vm.acceptSuggestion(suggestion)) } },
                     onDismissSuggestion = vm::dismissSuggestion
                 )
-                "Budgets" -> BudgetsPage(
-                    budgets, countedTransactions, budgetAmount, { budgetAmount = it },
-                    budgetCategory, { budgetCategory = it },
-                    onSave = {
-                        val value = budgetAmount.toDoubleOrNull()
-                        if (value != null && value > 0) scope.launch {
-                            vm.saveBudget(budgetCategory, value)
-                            budgetAmount = ""
-                        }
-                    },
-                    onDelete = { id -> scope.launch { vm.deleteBudget(id) } }
-                )
-                "Categories" -> CategoriesPage(countedTransactions)
                 "Merchants" -> MerchantsPage(
                     items = countedTransactions.filter { it.isMerchant },
                     onGroup = { merchantNames, selectedCategory ->
@@ -285,37 +280,7 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                         }
                     }
                 )
-                "Recurring" -> RecurringPage(
-                    items = recurring,
-                    onAdd = { item -> scope.launch { toast(vm.saveRecurring(item)) } },
-                    onUpdate = { item -> scope.launch { vm.updateRecurring(item) } },
-                    onDelete = { id -> scope.launch { vm.deleteRecurring(id) } }
-                )
                 "SMS Import" -> Unit
-                "Settings" -> SettingsPage(
-                    sms = smsEnabled,
-                    onSms = { showSmsTrackingDialog = true },
-                    onCsv = { exportCsv(activity, transactions) },
-                    onBackup = {
-                        val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                        backupLauncher.launch("pennywise-backup-$stamp.json")
-                    },
-                    onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                    appLock = appLockEnabled,
-                    onAppLock = { enable ->
-                        if (!AppLock.isAvailable(activity)) {
-                            toast("Set a screen lock (PIN, pattern or fingerprint) in Android settings first")
-                        } else {
-                            activity.confirmIdentity { ok ->
-                                if (ok) {
-                                    AppLock.setEnabled(activity, enable)
-                                    appLockEnabled = enable
-                                    toast(if (enable) "App lock on" else "App lock off")
-                                }
-                            }
-                        }
-                    }
-                )
                 else -> DashboardPage(
                     countedTransactions, income, expensesTotal, budgets,
                     onNavigate = onNavigate,
@@ -326,6 +291,61 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
                     onAddTransaction = { type -> vm.openAdd(type) },
                     onSetGoal = { vm.page = "Analytics" }
                 )
+            }
+        }
+
+        if (vm.page in MenuPages) {
+            MenuPagePopup(
+                title = if (vm.page == "Recurring") "Recurring payments" else vm.page,
+                onDismiss = { vm.page = "Home" }
+            ) {
+                when (vm.page) {
+                        "Budgets" -> BudgetsPage(
+                            budgets, countedTransactions, budgetAmount, { budgetAmount = it },
+                            budgetCategory, { budgetCategory = it },
+                            onSave = {
+                                val value = budgetAmount.toDoubleOrNull()
+                                if (value != null && value > 0) scope.launch {
+                                    vm.saveBudget(budgetCategory, value)
+                                    budgetAmount = ""
+                                }
+                            },
+                            onDelete = { id -> scope.launch { vm.deleteBudget(id) } }
+                        )
+                        "Categories" -> CategoriesPage(countedTransactions)
+                        "Recurring" -> RecurringPage(
+                            items = recurring,
+                            onAdd = { item -> scope.launch { toast(vm.saveRecurring(item)) } },
+                            onUpdate = { item -> scope.launch { vm.updateRecurring(item) } },
+                            onDelete = { id -> scope.launch { vm.deleteRecurring(id) } }
+                        )
+                        "Settings" -> SettingsPage(
+                            sms = smsEnabled,
+                            onSms = { showSmsTrackingDialog = true },
+                            onCsv = { exportCsv(activity, transactions) },
+                            onBackup = {
+                                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                backupLauncher.launch("pennywise-backup-$stamp.json")
+                            },
+                            onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                            appLock = appLockEnabled,
+                            onAppLock = { enable ->
+                                if (!AppLock.isAvailable(activity)) {
+                                    toast("Set a screen lock (PIN, pattern or fingerprint) in Android settings first")
+                                } else {
+                                    activity.confirmIdentity { ok ->
+                                        if (ok) {
+                                            AppLock.setEnabled(activity, enable)
+                                            appLockEnabled = enable
+                                            toast(if (enable) "App lock on" else "App lock off")
+                                        } else {
+                                            toast("Not confirmed, so App lock was not changed")
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                }
             }
         }
 
@@ -520,6 +540,8 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
         )
     }
 
+    // Goals are kept by the Analytics page; read them again each time the pop-up opens.
+    val editorGoals = remember(vm.editor.visible) { loadAnalyticsGoals(activity) }
     if (vm.editor.visible) {
         TransactionEditorDialog(
             state = vm.editor,
@@ -529,7 +551,57 @@ internal fun TrackerApp(vm: AppViewModel, activity: MainActivity) {
             onRemoveLinkedPayment = { id ->
                 splitPayments.firstOrNull { it.id == id }?.let { payment -> scope.launch { vm.removeSplitPayment(payment) } }
                 toast("Removed from split")
-            }
+            },
+            goalProgress = editorGoalProgress(vm.editor, editorGoals, countedTransactions),
+            onRemoveFromSplit = { id -> scope.launch { toast(vm.removeSpendFromSplit(id)) } }
         )
+    }
+}
+
+/**
+ * The spending goals this expense counts towards (same category), measured over the goal's period
+ * around the transaction's date, with what the pop-up currently shows included.
+ */
+private fun editorGoalProgress(
+    editor: TransactionEditorState,
+    goals: List<AnalyticsGoal>,
+    counted: List<ExpenseEntity>
+): List<GoalProgress> {
+    if (editor.transactionType != "EXPENSE") return emptyList()
+    val category = editor.category.trim()
+    return goals.filter { it.category.equals(category, ignoreCase = true) }.map { goal ->
+        val (start, end) = analyticsGoalRange(goal.cadence, editor.transactionDate)
+        val others = counted.filter {
+            it.id != editor.editingId && it.transactionType == "EXPENSE" &&
+                    it.category.equals(goal.category, ignoreCase = true) && it.transactionDate >= start && it.transactionDate < end
+        }.sumOf { it.amount }
+        GoalProgress("${goal.cadence} goal · ${goal.category}", others + editor.previewMyAmount(), goal.amount)
+    }
+}
+
+/** Pages opened from the ☰ menu on Home; they show as pop-ups, not full pages. */
+private val MenuPages = setOf("Budgets", "Recurring", "Categories", "Settings")
+
+/** A tall pop-up holding one of the ☰ menu pages, with its title and a close button. */
+@Composable
+private fun MenuPagePopup(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(16.dp),
+            color = Navy
+        ) {
+            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, color = Ink, fontFamily = LuxurySerif, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close", tint = Muted) }
+                }
+                Box(Modifier.fillMaxSize().padding(end = 8.dp)) { content() }
+            }
+        }
     }
 }

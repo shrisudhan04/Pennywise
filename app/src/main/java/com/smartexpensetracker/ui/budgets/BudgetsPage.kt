@@ -36,7 +36,6 @@ internal fun BudgetsPage(
     onDelete: (Long) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Budgets", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -100,7 +99,7 @@ internal fun BudgetsPage(
                 Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("Create budget") }
             }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
             // Budgets are monthly, so only this month's spending counts against them.
             val (monthStart, nextMonthStart) = currentMonthRangeLocalMillis()
             items(budgets) { budget ->

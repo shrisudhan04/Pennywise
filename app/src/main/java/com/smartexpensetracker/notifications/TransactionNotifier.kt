@@ -2,7 +2,6 @@ package com.smartexpensetracker.notifications
 
 import android.Manifest
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
@@ -77,15 +76,8 @@ internal fun showTransactionNotification(context: Context, item: ExpenseEntity) 
         setTextViewText(R.id.notification_amount, amountText)
         setTextViewText(R.id.notification_time, timeText)
         setTextColor(R.id.notification_amount, amountColor)
-        // Show the actual Pennywise launcher artwork in the notification's leading tile.
-        setTextViewText(R.id.notification_symbol, "")
-        setTextViewCompoundDrawables(
-            R.id.notification_symbol,
-            R.mipmap.ic_launcher,
-            0,
-            0,
-            0
-        )
+        // No leading icon tile in the banner.
+        setViewVisibility(R.id.notification_symbol, android.view.View.GONE)
     }
 
     val expandedView = RemoteViews(context.packageName, R.layout.notification_transaction_expanded).apply {
@@ -96,26 +88,13 @@ internal fun showTransactionNotification(context: Context, item: ExpenseEntity) 
         setTextViewText(R.id.notification_amount, amountText)
         setTextViewText(R.id.notification_time, timeText)
         setTextColor(R.id.notification_amount, amountColor)
-        // Show the actual Pennywise launcher artwork in the notification's leading tile.
-        setTextViewText(R.id.notification_symbol, "")
-        setTextViewCompoundDrawables(
-            R.id.notification_symbol,
-            R.mipmap.ic_launcher,
-            0,
-            0,
-            0
-        )
+        setViewVisibility(R.id.notification_symbol, android.view.View.GONE)
     }
 
-    val pennywiseLauncherIcon = BitmapFactory.decodeResource(
-        context.resources,
-        R.mipmap.ic_launcher
-    )
 
     val notification = NotificationCompat.Builder(context, TRANSACTION_NOTIFICATION_CHANNEL_ID)
-        // Pennywise launcher icon is used as the notification identity.
+        // Android requires a small (status bar) icon; no large icon in the banner.
         .setSmallIcon(R.mipmap.ic_launcher)
-        .setLargeIcon(pennywiseLauncherIcon)
         .setContentTitle(title)
         .setContentText("$message $transactionName $amountText")
         .setCustomContentView(compactView)

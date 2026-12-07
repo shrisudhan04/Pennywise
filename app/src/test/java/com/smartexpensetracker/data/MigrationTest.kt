@@ -78,8 +78,9 @@ class MigrationTest {
         migrated.exec("INSERT INTO splits (transactionId, name, peopleCount, totalAmount, createdAt) VALUES (1, 'Dinner', 3, 210, 1)")
         ExpenseDatabase.MIGRATION_2_3_SQL.forEach { migrated.exec(it) }
         ExpenseDatabase.MIGRATION_3_4_SQL.forEach { migrated.exec(it) }
+        ExpenseDatabase.MIGRATION_4_5_SQL.forEach { migrated.exec(it) }
 
-        exportedSchema(4).forEach { fresh.exec(it) }
+        exportedSchema(5).forEach { fresh.exec(it) }
         assertEquals(fresh.describe(), migrated.describe())
 
         // Existing data comes through: still a merchant, auto-add on, and the split's people.
@@ -89,5 +90,7 @@ class MigrationTest {
             listOf(listOf("You", "70.0", "1", "0"), listOf("Person 2", "70.0", "0", "1"), listOf("Person 3", "70.0", "0", "2")),
             migrated.rows("SELECT name, share, isMe, position FROM split_members WHERE splitId = 1 ORDER BY position")
         )
+        // The split's own transaction becomes its one spend, at the full bill.
+        assertEquals(listOf(listOf("1", "1", "210.0")), migrated.rows("SELECT splitId, transactionId, fullAmount FROM split_bills"))
     }
 }

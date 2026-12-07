@@ -21,7 +21,6 @@ internal fun CategoriesPage(items: List<ExpenseEntity>) {
     val totals = items.filter { it.transactionType == "EXPENSE" }
         .groupBy { it.category }.mapValues { entry -> entry.value.sumOf { it.amount } }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Categories", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
         items(categories) { categoryName ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {

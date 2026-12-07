@@ -98,7 +98,12 @@ class MainActivity : ComponentActivity() {
         if (authInProgress) return
         authInProgress = true
         pendingAuth = onResult
-        AppLock.authenticate(this, credentialLauncher, ::finishAuth)
+        try {
+            AppLock.authenticate(this, credentialLauncher, ::finishAuth)
+        } catch (e: RuntimeException) {
+            // Never leave the flag set: the next tap (or Unlock) must be able to try again.
+            finishAuth(false)
+        }
     }
 
     private fun finishAuth(ok: Boolean) {

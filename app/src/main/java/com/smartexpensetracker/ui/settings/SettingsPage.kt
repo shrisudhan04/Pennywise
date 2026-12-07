@@ -26,8 +26,7 @@ internal fun SettingsPage(
     appLock: Boolean,
     onAppLock: (Boolean) -> Unit
 ) {
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Settings", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Security", color = Ink, fontWeight = FontWeight.Bold)

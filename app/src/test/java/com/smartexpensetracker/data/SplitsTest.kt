@@ -117,4 +117,32 @@ class SplitMembersTest {
         assertTrue(suggestSplitPayments(s, listOf(income), emptySet(), dismissedTransactionIds = setOf(20)).isEmpty())
         assertTrue(suggestSplitPayments(s, listOf(before), emptySet()).isEmpty())
     }
+
+    @Test fun `shares scale with a bigger bill and rounding goes to the user`() {
+        val people = listOf(
+            SplitMemberEntity(id = 1, splitId = 1, name = "You", share = 70.0, isMe = true, position = 0),
+            SplitMemberEntity(id = 2, splitId = 1, name = "Ravi", share = 70.0, position = 1),
+            SplitMemberEntity(id = 3, splitId = 1, name = "Anu", share = 70.0, position = 2)
+        )
+        val scaled = scaleShares(people, 210.0, 310.0)
+        assertEquals(listOf(103.34, 103.33, 103.33), scaled.map { it.share })
+        assertEquals(310.0, scaled.sumOf { it.share }, 0.001)
+    }
+
+    @Test fun `my part of one spend follows my share of the split`() {
+        assertEquals(33.34, myPartOf(100.0, 103.34, 310.0), 0.001)
+        assertEquals(100.0, myPartOf(100.0, 0.0, 0.0), 0.001)
+    }
+
+    @Test fun `a split with several spends lists all of them`() {
+        val second = ExpenseEntity(id = 11, amount = 30.0, merchant = "Taxi", transactionDate = 1_500_000)
+        val bills = listOf(
+            SplitBillEntity(id = 1, splitId = split.id, transactionId = bill.id, fullAmount = 210.0),
+            SplitBillEntity(id = 2, splitId = split.id, transactionId = 11, fullAmount = 90.0)
+        )
+        val s = buildSplitSummaries(listOf(split), emptyList(), listOf(bill, second), members, bills).single()
+        assertEquals(setOf(bill.id, 11L), s.billTransactionIds)
+        val income = ExpenseEntity(id = 11, amount = 50.0, merchant = "Anu", transactionType = "INCOME", transactionDate = 2_000_000)
+        assertTrue(suggestSplitPayments(listOf(s), listOf(income), emptySet()).isEmpty())
+    }
 }

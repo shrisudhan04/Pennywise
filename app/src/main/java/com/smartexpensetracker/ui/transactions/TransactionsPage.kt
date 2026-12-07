@@ -55,12 +55,18 @@ internal fun TransactionsPage(
     splits: List<SplitSummary> = emptyList(),
     splitPaymentTransactionIds: Set<Long> = emptySet(),
     onAddToSplit: (SplitSummary, List<ExpenseEntity>, Long?) -> Unit = { _, _, _ -> },
+    /** Selected spends: a new split (existing null, with name and people) or added to an existing one. */
+    onSplitSpends: (List<ExpenseEntity>, SplitSummary?, String, Int, List<String>) -> Unit = { _, _, _, _, _ -> },
     /** Rows for [start, end) matching a search, read from the database. Null: filter [items] in memory. */
     queryTransactions: ((Long, Long, String) -> Flow<List<ExpenseEntity>>)? = null
 ) {
     var selectionMode by remember { mutableStateOf(false) }
     var showChooseSplitDialog by remember { mutableStateOf(false) }
-    val splitByTransactionId = remember(splits) { splits.associateBy { it.split.transactionId } }
+    var showSplitSpendsDialog by remember { mutableStateOf(false) }
+    // Every spend in a split carries its tag, not only the first one.
+    val splitByTransactionId = remember(splits) {
+        splits.flatMap { s -> (s.billTransactionIds + s.split.transactionId).map { it to s } }.toMap()
+    }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
     var showBulkDeleteDialog by remember { mutableStateOf(false) }
@@ -352,6 +358,8 @@ internal fun TransactionsPage(
                     // "Add split" only when every selected transaction is income (money received).
                     val selectedItems = items.filter { it.id in selectedIds }
                     val onlyIncomeSelected = selectedItems.isNotEmpty() && selectedItems.all { it.transactionType == "INCOME" }
+                    // "Split" when every selected transaction is a spend: share them with people.
+                    val onlyExpenseSelected = selectedItems.isNotEmpty() && selectedItems.all { it.transactionType == "EXPENSE" }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
                             selectedIds = if (selectedIds.size == filtered.size) emptySet() else filtered.map { it.id }.toSet()
@@ -361,6 +369,13 @@ internal fun TransactionsPage(
                                 Icon(Icons.Default.Groups, contentDescription = null, tint = Purple, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Add split", fontFamily = LuxurySerif, color = Purple)
+                            }
+                        }
+                        if (onlyExpenseSelected) {
+                            TextButton(onClick = { showSplitSpendsDialog = true }) {
+                                Icon(Icons.Default.Groups, contentDescription = null, tint = Purple, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Split", fontFamily = LuxurySerif, color = Purple)
                             }
                         }
                     }
@@ -495,6 +510,22 @@ internal fun TransactionsPage(
             dismissButton = {
                 TextButton(onClick = { showDeleteAllDialog = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showSplitSpendsDialog) {
+        val chosen = items.filter { it.id in selectedIds && it.transactionType == "EXPENSE" }
+        val finish = {
+            showSplitSpendsDialog = false
+            selectedIds = emptySet()
+            selectionMode = false
+        }
+        SplitSpendsDialog(
+            spends = chosen,
+            splits = splits,
+            onDismiss = { showSplitSpendsDialog = false },
+            onCreate = { name, people, names -> onSplitSpends(chosen, null, name, people, names); finish() },
+            onAddTo = { split -> onSplitSpends(chosen, split, split.split.name, split.split.peopleCount, emptyList()); finish() }
         )
     }
 

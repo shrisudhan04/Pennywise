@@ -460,7 +460,7 @@ internal fun MerchantsPage(
                 }) { Text("Confirm", color = Purple) }
             },
             dismissButton = {
-                TextButton(onClick = { showGroupDialog = false }) { Text("Cancel", color = Muted) }
+                TextButton(onClick = { showGroupDialog = false }) { Text("Cancel") }
             }
         )
     }

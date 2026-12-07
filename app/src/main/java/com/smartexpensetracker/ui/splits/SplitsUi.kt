@@ -4,6 +4,8 @@ package com.smartexpensetracker.ui.splits
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -283,7 +285,7 @@ internal suspend fun addTransactionsToSplit(
     allSplits: List<SplitSummary>,
     memberId: Long? = null
 ): String {
-    val sourceIds = allSplits.map { it.split.transactionId }.toSet()
+    val sourceIds = allSplits.flatMap { it.billTransactionIds }.toSet()
     var added = 0
     var skipped = 0
     selected.forEach { transaction ->
@@ -660,4 +662,143 @@ internal fun SplitDetailsDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = Coral) } }
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transactions: split selected spends
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * For spends selected in Transactions: start a new split from them (their total is the bill,
+ * shared equally), or add them to an ongoing split. Each spend then keeps only the user's part.
+ */
+@Composable
+internal fun SplitSpendsDialog(
+    spends: List<ExpenseEntity>,
+    splits: List<SplitSummary>,
+    onDismiss: () -> Unit,
+    onCreate: (name: String, people: Int, names: List<String>) -> Unit,
+    onAddTo: (SplitSummary) -> Unit
+) {
+    val ongoing = splits.filterNot { it.isSettled }
+    val total = spends.sumOf { it.amount }
+    var newSplit by remember { mutableStateOf(true) }
+    var name by remember { mutableStateOf(spends.firstOrNull()?.let { it.receiver.ifBlank { it.merchant } }.orEmpty()) }
+    var countText by remember { mutableStateOf("2") }
+    var names by remember { mutableStateOf(listOf("You", "")) }
+    var chosen by remember { mutableStateOf(ongoing.firstOrNull()) }
+    val people = countText.toIntOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp),
+        containerColor = Color.White,
+        title = { Text("Split ${spends.size} spend${if (spends.size == 1) "" else "s"}", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScrollIfLong(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Total ₹${money(total)}", color = Ink, fontFamily = LuxurySerif, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = newSplit, onClick = { newSplit = true }, label = { Text("New split", fontFamily = LuxurySerif) })
+                    FilterChip(
+                        selected = !newSplit, enabled = ongoing.isNotEmpty(), onClick = { newSplit = false },
+                        label = { Text("Add to a split", fontFamily = LuxurySerif) }
+                    )
+                }
+                if (newSplit) {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Split name") },
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+                    )
+                    OutlinedTextField(
+                        value = countText,
+                        onValueChange = { typed ->
+                            countText = typed.filter(Char::isDigit).take(2)
+                            countText.toIntOrNull()?.coerceIn(1, 50)?.let { n ->
+                                names = List(n) { i -> names.getOrNull(i) ?: if (i == 0) "You" else "" }
+                            }
+                        },
+                        singleLine = true, label = { Text("Number of people, including you") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+                    )
+                    if (people != null && people >= 2) {
+                        names.drop(1).take(people - 1).forEachIndexed { index, person ->
+                            OutlinedTextField(
+                                value = person,
+                                onValueChange = { v -> names = names.toMutableList().also { it[index + 1] = v } },
+                                singleLine = true, placeholder = { Text("Person ${index + 2}") },
+                                label = { Text("Person ${index + 2} · ₹${money(shareOf(total, people))}") },
+                                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+                            )
+                        }
+                        Text(
+                            "Shared equally: ₹${money(shareOf(total, people))} each. Each spend will show your part.",
+                            color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp
+                        )
+                    } else {
+                        Text("Enter 2 or more people.", color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
+                    }
+                } else {
+                    SplitDropdown(splits = ongoing, chosen = chosen, onChoose = { chosen = it })
+                    chosen?.let { s ->
+                        Text(
+                            "The bill grows to ₹${money(s.split.totalAmount + total)}; everyone's share grows in proportion. " +
+                                    "Each spend will show your part.",
+                            color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = if (newSplit) people != null && people >= 2 && name.isNotBlank() else chosen != null,
+                onClick = {
+                    if (newSplit) onCreate(name.trim(), people!!, names.take(people)) else chosen?.let(onAddTo)
+                }
+            ) { Text(if (newSplit) "Create split" else "Add to split", color = Coral) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** Scrolls when a pop-up has many people listed. */
+@Composable
+private fun Modifier.verticalScrollIfLong(): Modifier =
+    this.heightIn(max = 460.dp).verticalScroll(rememberScrollState())
+
+/** A white outlined dropdown field with a floating label, the same look as the split dropdown. */
+@Composable
+internal fun <T> WhiteDropdownField(
+    label: String,
+    value: String,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    onChoose: (T) -> Unit,
+    enabled: Boolean = true
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded && enabled, onExpandedChange = { if (enabled) expanded = it }) {
+        OutlinedTextField(
+            value = value, onValueChange = {}, readOnly = true, enabled = enabled, singleLine = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
+            modifier = Modifier.menuAnchor(type = MenuAnchorType.PrimaryNotEditable, enabled = enabled).fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded && enabled, onDismissRequest = { expanded = false },
+            modifier = Modifier.background(Color.White).heightIn(max = 300.dp)
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel(option), fontFamily = LuxurySerif, color = Ink) },
+                    onClick = { onChoose(option); expanded = false }
+                )
+            }
+        }
+    }
 }

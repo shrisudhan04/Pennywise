@@ -29,8 +29,6 @@ import com.smartexpensetracker.ui.merchants.*
 import com.smartexpensetracker.ui.splits.*
 import com.smartexpensetracker.ui.theme.*
 import com.smartexpensetracker.util.*
-import com.smartexpensetracker.automation.MonthSummary
-import com.smartexpensetracker.automation.summarizeMonth
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.UUID
@@ -49,11 +47,6 @@ internal fun AnalyticsPage(
     onAcceptSuggestion: (SplitSuggestion) -> Unit = {},
     onDismissSuggestion: (SplitSuggestion) -> Unit = {}
 ) {
-    // This month so far, and last month in full, compared with the month before each.
-    val monthSummaries = remember(items) {
-        val now = System.currentTimeMillis()
-        summarizeMonth(items, now, 0) to summarizeMonth(items, now, 1)
-    }
     var showAddSplitPayment by remember { mutableStateOf(false) }
     var openedSplitId by remember { mutableStateOf<Long?>(null) }
     var selectedTab by remember { mutableStateOf("By Categories") }
@@ -69,8 +62,6 @@ internal fun AnalyticsPage(
     var goalCategory by remember { mutableStateOf(categories.first()) }
     var goalCadence by remember { mutableStateOf("Monthly") }
     var goalAmount by remember { mutableStateOf("") }
-    var goalCategoryMenu by remember { mutableStateOf(false) }
-    var goalCadenceMenu by remember { mutableStateOf(false) }
     var expandedDeleteGoalId by remember { mutableStateOf<String?>(null) }
     var selectedCategoryForTransactions by remember { mutableStateOf<String?>(null) }
     var selectedGoalForTransactions by remember { mutableStateOf<AnalyticsGoal?>(null) }
@@ -129,7 +120,6 @@ internal fun AnalyticsPage(
         item {
             Text("Analytics", color = Ink, fontFamily = LuxurySerif, fontSize = 30.sp, fontWeight = FontWeight.Medium)
         }
-        item(key = "month_summary") { MonthSummaryCard(monthSummaries.first, monthSummaries.second) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("By Categories", "Dynamics", "Net Income").forEach { tab ->
@@ -544,248 +534,59 @@ internal fun AnalyticsPage(
             }
         }
 
+        // Same look as the "Add split payment" pop-up: white outlined fields with floating labels.
+        val amount = goalAmount.toDoubleOrNull()
         AlertDialog(
             onDismissRequest = { showAddGoalDialog = false },
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             containerColor = Color.White,
-            tonalElevation = 0.dp,
-            titleContentColor = Ink,
-            textContentColor = Ink,
-            title = {
-                Text(
-                    text = "Add spending goal",
-                    color = Ink,
-                    fontFamily = LuxurySerif,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            },
+            title = { Text("Add spending goal", fontFamily = LuxurySerif, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Set a limit for a category and choose how often it resets.",
-                        color = Muted,
-                        fontFamily = LuxurySerif,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp
+                    WhiteDropdownField(
+                        label = "Resets",
+                        value = goalCadence,
+                        options = listOf("Daily", "Weekly", "Monthly"),
+                        optionLabel = { it },
+                        onChoose = { goalCadence = it }
                     )
-
-                    // Frequency selector styled to match the Group Merchants popup.
-                    Box {
-                        OutlinedButton(
-                            onClick = { goalCadenceMenu = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFFE8D8CC)),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.White,
-                                contentColor = Ink
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = goalCadence,
-                                modifier = Modifier.weight(1f),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                                color = Ink,
-                                fontFamily = Poppins,
-                                fontSize = 12.sp
-                            )
-                            Icon(
-                                Icons.Default.ArrowDropDown,
-                                contentDescription = "Choose goal frequency",
-                                tint = Muted
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = goalCadenceMenu,
-                            onDismissRequest = { goalCadenceMenu = false },
-                            modifier = Modifier
-                                .background(Color.White, RoundedCornerShape(10.dp))
-                                .heightIn(max = 220.dp)
-                                .widthIn(min = 190.dp),
-                            containerColor = Color.White
-                        ) {
-                            listOf("Daily", "Weekly", "Monthly").forEach { cadence ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            cadence,
-                                            color = Ink,
-                                            fontFamily = Poppins,
-                                            fontSize = 12.sp
-                                        )
-                                    },
-                                    onClick = {
-                                        goalCadence = cadence
-                                        goalCadenceMenu = false
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Category selector only offers categories without a goal
-                    // for the currently selected reset frequency.
-                    Box {
-                        OutlinedButton(
-                            onClick = { goalCategoryMenu = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = matchingCategories.isNotEmpty(),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFFE8D8CC)),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.White,
-                                contentColor = Ink,
-                                disabledContainerColor = Color.White,
-                                disabledContentColor = Muted
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = if (matchingCategories.isEmpty()) {
-                                    "All categories already have a $goalCadence goal"
-                                } else {
-                                    goalCategory
-                                },
-                                modifier = Modifier.weight(1f),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                                color = if (matchingCategories.isEmpty()) Muted else Ink,
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
-                            Icon(
-                                Icons.Default.ArrowDropDown,
-                                contentDescription = "Choose category",
-                                tint = Muted
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = goalCategoryMenu,
-                            onDismissRequest = { goalCategoryMenu = false },
-                            modifier = Modifier
-                                .background(Color.White, RoundedCornerShape(10.dp))
-                                .heightIn(max = 250.dp)
-                                .widthIn(min = 210.dp),
-                            containerColor = Color.White
-                        ) {
-                            matchingCategories.forEach { category ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            category,
-                                            color = Ink,
-                                            fontFamily = Poppins,
-                                            fontSize = 12.sp
-                                        )
-                                    },
-                                    onClick = {
-                                        goalCategory = category
-                                        goalCategoryMenu = false
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-
+                    WhiteDropdownField(
+                        label = "Category",
+                        value = if (matchingCategories.isEmpty()) "All categories have a $goalCadence goal" else goalCategory,
+                        options = matchingCategories,
+                        optionLabel = { it },
+                        onChoose = { goalCategory = it },
+                        enabled = matchingCategories.isNotEmpty()
+                    )
                     OutlinedTextField(
                         value = goalAmount,
-                        onValueChange = { value ->
-                            goalAmount = value.filter { it.isDigit() || it == '.' }.take(12)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            fontFamily = LuxurySerif,
-                            fontSize = 13.sp,
-                            color = Ink
-                        ),
-                        label = {
-                            Text(
-                                "Goal amount ₹",
-                                fontFamily = Poppins,
-                                fontSize = 12.sp
-                            )
-                        },
+                        onValueChange = { value -> goalAmount = value.filter { it.isDigit() || it == '.' }.take(12) },
                         singleLine = true,
+                        label = { Text("Goal amount ₹") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White,
-                            disabledContainerColor = Color.White,
-                            focusedBorderColor = Coral,
-                            unfocusedBorderColor = Color(0xFFE8D8CC),
-                            focusedLabelColor = Coral,
-                            unfocusedLabelColor = Muted,
-                            cursorColor = Coral,
-                            focusedTextColor = Ink,
-                            unfocusedTextColor = Ink
-                        )
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), colors = whiteFieldColors()
                     )
+                    Text("Set a limit for a category and choose how often it resets.",
+                        color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = matchingCategories.isNotEmpty() &&
-                            (goalAmount.toDoubleOrNull() ?: 0.0) > 0.0,
+                    enabled = matchingCategories.isNotEmpty() && amount != null && amount > 0.0,
                     onClick = {
-                        val amount = goalAmount.toDoubleOrNull() ?: 0.0
-                        if (amount > 0.0 &&
+                        if (amount != null && amount > 0.0 &&
                             goals.none { it.category == goalCategory && it.cadence == goalCadence }
                         ) {
-                            goals = goals + AnalyticsGoal(
-                                UUID.randomUUID().toString(),
-                                goalCategory,
-                                amount,
-                                goalCadence
-                            )
+                            goals = goals + AnalyticsGoal(UUID.randomUUID().toString(), goalCategory, amount, goalCadence)
                             saveAnalyticsGoals(context, goals)
                             goalAmount = ""
                             showAddGoalDialog = false
                         }
                     }
-                ) {
-                    Text(
-                        "Save goal",
-                        color = Coral,
-                        fontFamily = LuxurySerif,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                ) { Text("Save goal", color = Coral) }
             },
-            dismissButton = {
-                TextButton(onClick = { showAddGoalDialog = false }) {
-                    Text("Cancel", color = Muted, fontFamily = Poppins)
-                }
-            }
+            dismissButton = { TextButton(onClick = { showAddGoalDialog = false }) { Text("Cancel") } }
         )
     }
 }
 
-
-/** "This month so far" next to last month, each against the month before, with top categories. */
-@Composable
-private fun MonthSummaryCard(current: MonthSummary, last: MonthSummary) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf("This month" to current, last.label.substringBefore(" ") to last).forEach { (title, summary) ->
-                Column(Modifier.weight(1f)) {
-                    Text(title, color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
-                    Text("₹${money(summary.spent)}", color = Ink, fontFamily = LuxurySerif, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    summary.changePercent?.let { change ->
-                        Text(
-                            (if (change >= 0) "▲ $change%" else "▼ ${-change}%") + " vs ${summary.previousLabel.substringBefore(" ")}",
-                            color = if (change > 0) Coral else Green, fontFamily = LuxurySerif, fontSize = 11.sp
-                        )
-                    }
-                    summary.topCategories.take(2).forEach { (category, amount) ->
-                        Text("$category ₹${money(amount)}", color = Muted, fontFamily = LuxurySerif, fontSize = 10.sp, maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
-}

@@ -42,6 +42,7 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
     val splits = splitDao.observeSplits().state()
     val splitPayments = splitDao.observePayments().state()
     val splitMembers = splitDao.observeMembers().state()
+    val splitBills = splitDao.observeBills().state()
 
     var page by mutableStateOf("Home")
     val editor = TransactionEditorState()
@@ -57,10 +58,19 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
     fun openAdd(type: String = "EXPENSE") = editor.openAdd(type)
 
     fun openEdit(item: ExpenseEntity) {
-        val split = splits.value.firstOrNull { it.transactionId == item.id }
+        val bill = splitBills.value.firstOrNull { it.transactionId == item.id }
+        val split = splits.value.firstOrNull { it.id == bill?.splitId } ?: splits.value.firstOrNull { it.transactionId == item.id }
         val members = split?.let { s -> splitMembers.value.filter { it.splitId == s.id } }.orEmpty()
         val linked = splitPayments.value.firstOrNull { it.transactionId == item.id }
-        editor.openEdit(item, split, members, linked)
+        val spends = split?.let { s -> splitBills.value.count { it.splitId == s.id }.coerceAtLeast(1) } ?: 0
+        editor.openEdit(item, split, members, linked, spends, bill?.fullAmount ?: split?.totalAmount)
+    }
+
+    /** Takes a spend out of its split; it gets its full amount back. */
+    suspend fun removeSpendFromSplit(transactionId: Long): String {
+        splitDao.removeSpend(transactionId, restoreAmount = true)
+        editor.visible = false
+        return "Removed from the split; the spend shows its full amount again"
     }
 
     /** Null when saved; otherwise the message to show (the pop-up stays open on an error). */
@@ -104,6 +114,28 @@ internal class AppViewModel(application: Application) : AndroidViewModel(applica
 
     suspend fun addToSplit(split: SplitSummary, selected: List<ExpenseEntity>, memberId: Long?, all: List<SplitSummary>): String =
         addTransactionsToSplit(splitDao, split, selected, all, memberId)
+
+    /**
+     * Splits selected spends: a new split from them, or added to [existing]. Spends already in a
+     * split, or linked to one as a payment, are skipped.
+     */
+    suspend fun splitSpends(selected: List<ExpenseEntity>, existing: SplitSummary?, name: String, people: Int, names: List<String>): String {
+        val bills = splitDao.getBills().map { it.transactionId }.toSet() + splitDao.getSplits().map { it.transactionId }
+        val linked = splitDao.getPayments().mapNotNull { it.transactionId }.toSet()
+        val eligible = selected.filter { it.transactionType == "EXPENSE" && it.id !in bills && it.id !in linked }
+        val skipped = selected.size - eligible.size
+        if (eligible.isEmpty()) return "These spends are already in a split"
+        val spends = eligible.sortedBy { it.transactionDate }.map { it.id to it.amount }
+        val total = spends.sumOf { it.second }
+        val message = if (existing == null) {
+            splitDao.createSplitFromSpends(name, equalMemberDrafts(total, people, names), spends)
+            "Split \"$name\" created from ${eligible.size} spend(s), ₹${money(total)}"
+        } else {
+            splitDao.addSpendsToSplit(existing.split.id, spends)
+            "${eligible.size} spend(s) added to ${existing.split.name}"
+        }
+        return if (skipped > 0) "$message · $skipped already in a split" else message
+    }
 
     suspend fun addSplitPayment(split: SplitSummary, memberId: Long?, amount: Double): String {
         val who = split.members.firstOrNull { it.member.id == memberId }?.member?.name

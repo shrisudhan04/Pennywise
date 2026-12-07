@@ -46,22 +46,42 @@ object AppLock {
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val prompt = BiometricPrompt.Builder(activity)
-                .setTitle("Unlock Pennywise")
-                .setSubtitle("Confirm it's you to see your finances")
-                .setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                )
-                .build()
-            prompt.authenticate(CancellationSignal(), activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onResult(true)
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onResult(false)
-            })
-        } else {
-            val keyguard = activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-            @Suppress("DEPRECATION")
-            val intent = keyguard.createConfirmDeviceCredentialIntent("Unlock Pennywise", "Confirm it's you to see your finances")
-            if (intent == null) onResult(true) else credentialLauncher.launch(intent)
+            try {
+                val prompt = BiometricPrompt.Builder(activity)
+                    .setTitle("Unlock Pennywise")
+                    .setSubtitle("Confirm it's you to see your finances")
+                    .setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    )
+                    .build()
+                prompt.authenticate(CancellationSignal(), activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onResult(true)
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onResult(false)
+                })
+                return
+            } catch (e: RuntimeException) {
+                // Some phones refuse the system prompt: fall back to the screen-lock confirmation.
+            }
+        }
+        confirmScreenLock(activity, credentialLauncher, onResult)
+    }
+
+    private fun confirmScreenLock(
+        activity: ComponentActivity,
+        credentialLauncher: ActivityResultLauncher<Intent>,
+        onResult: (Boolean) -> Unit
+    ) {
+        val keyguard = activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        @Suppress("DEPRECATION")
+        val intent = keyguard.createConfirmDeviceCredentialIntent("Unlock Pennywise", "Confirm it's you to see your finances")
+        if (intent == null) {
+            onResult(true)
+            return
+        }
+        try {
+            credentialLauncher.launch(intent)
+        } catch (e: RuntimeException) {
+            onResult(false)
         }
     }
 }

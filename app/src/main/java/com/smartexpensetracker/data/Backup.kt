@@ -45,6 +45,9 @@ object Backup {
                 JSONObject().put("id", it.id).put("splitId", it.splitId).put("name", it.name).put("share", it.share)
                     .put("isMe", it.isMe).put("position", it.position)
             }))
+            .put("splitBills", JSONArray(db.splitDao().getBills().map {
+                JSONObject().put("id", it.id).put("splitId", it.splitId).put("transactionId", it.transactionId).put("fullAmount", it.fullAmount)
+            }))
             .put("splitPayments", JSONArray(db.splitDao().getPayments().map {
                 JSONObject().put("id", it.id).put("splitId", it.splitId).put("transactionId", it.transactionId ?: JSONObject.NULL)
                     .put("amount", it.amount).put("note", it.note).put("createdAt", it.createdAt)
@@ -83,6 +86,10 @@ object Backup {
             SplitMemberEntity(it.getLong("id"), it.getLong("splitId"), it.getString("name"), it.getDouble("share"),
                 it.optBoolean("isMe"), it.optInt("position"))
         }
+        // Older backups have no spends list: each split's own transaction is its one spend.
+        val bills = if (root.has("splitBills")) root.objects("splitBills").map {
+            SplitBillEntity(it.getLong("id"), it.getLong("splitId"), it.getLong("transactionId"), it.getDouble("fullAmount"))
+        } else splits.map { SplitBillEntity(splitId = it.id, transactionId = it.transactionId, fullAmount = it.totalAmount) }
         val payments = root.objects("splitPayments").map {
             SplitPaymentEntity(
                 id = it.getLong("id"), splitId = it.getLong("splitId"),
@@ -102,6 +109,7 @@ object Backup {
             db.recurringDao().insertAll(recurring)
             db.splitDao().insertSplits(splits)
             db.splitDao().insertMembers(members)
+            db.splitDao().insertBills(bills)
             db.splitDao().insertPayments(payments)
         }
         root.optJSONObject("preferences")?.let { prefs ->

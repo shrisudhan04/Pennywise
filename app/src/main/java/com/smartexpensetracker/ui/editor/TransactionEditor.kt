@@ -61,6 +61,13 @@ internal class TransactionEditorState {
     var splitPaymentEnabled by mutableStateOf(false)
     var splitPaymentSplitId by mutableStateOf<Long?>(null)
     var splitPaymentMemberId by mutableStateOf<Long?>(null)
+    /** Date of the transaction (now for a new one): goals are measured for its period. */
+    var transactionDate by mutableStateOf(System.currentTimeMillis())
+    /** Part of a split with several spends: the split is managed from the Transactions tab. */
+    var splitLocked by mutableStateOf(false)
+    var lockedSplitName by mutableStateOf("")
+    var lockedSpendCount by mutableStateOf(0)
+    var lockedFullAmount by mutableStateOf(0.0)
 
     fun openAdd(type: String = "EXPENSE") {
         editingId = null
@@ -81,13 +88,28 @@ internal class TransactionEditorState {
         splitPaymentEnabled = false
         splitPaymentSplitId = null
         splitPaymentMemberId = null
+        transactionDate = System.currentTimeMillis()
+        splitLocked = false
         visible = true
     }
 
-    fun openEdit(item: ExpenseEntity, split: SplitEntity?, members: List<SplitMemberEntity>, linked: SplitPaymentEntity?) {
+    fun openEdit(
+        item: ExpenseEntity,
+        split: SplitEntity?,
+        members: List<SplitMemberEntity>,
+        linked: SplitPaymentEntity?,
+        spendsInSplit: Int = if (split != null) 1 else 0,
+        fullAmount: Double? = null
+    ) {
         editingId = item.id
-        // A split transaction stores only the user's share; the editor shows the full bill.
-        amountText = (split?.totalAmount ?: item.amount).toString()
+        transactionDate = item.transactionDate
+        splitLocked = split != null && spendsInSplit > 1
+        lockedSplitName = split?.name.orEmpty()
+        lockedSpendCount = spendsInSplit
+        lockedFullAmount = fullAmount ?: item.amount
+        // A split transaction stores only the user's share; the editor shows the full bill
+        // (for a split of several spends, the user's share, which cannot be changed here).
+        amountText = (if (splitLocked) item.amount else fullAmount ?: split?.totalAmount ?: item.amount).toString()
         merchantText = item.merchant
         category = item.category
         transactionType = item.transactionType
@@ -152,6 +174,47 @@ internal class TransactionEditorState {
     }
 }
 
+/** What this transaction will count as for the user: their share when it is split. */
+internal fun TransactionEditorState.previewMyAmount(): Double {
+    val amount = amountText.toDoubleOrNull() ?: return 0.0
+    if (splitLocked || !splitEnabled || transactionType != "EXPENSE") return amount
+    return memberDrafts(amount).first?.firstOrNull()?.share ?: amount
+}
+
+/** A spending goal and where it stands with this transaction included. */
+internal data class GoalProgress(val title: String, val spent: Double, val limit: Double)
+
+@Composable
+internal fun GoalProgressSection(goals: List<GoalProgress>) {
+    goals.forEach { goal ->
+        val over = goal.spent > goal.limit
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Flag, contentDescription = null, tint = Coral, modifier = Modifier.size(15.dp))
+                Text(goal.title, color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f).padding(start = 6.dp))
+                Text("₹${com.smartexpensetracker.util.money(goal.spent)} / ₹${com.smartexpensetracker.util.money(goal.limit)}",
+                    color = Ink, fontFamily = LuxurySerif, fontSize = 11.sp)
+            }
+            LinearProgressIndicator(
+                progress = { (goal.spent / goal.limit).toFloat().coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)),
+                color = if (over) Coral else Green,
+                trackColor = Color(0xFFF0E9E3)
+            )
+            Text(
+                if (over) "Over the goal by ₹${com.smartexpensetracker.util.money(goal.spent - goal.limit)} with this spend"
+                else "₹${com.smartexpensetracker.util.money(goal.limit - goal.spent)} remaining with this spend",
+                color = if (over) Coral else Muted, fontFamily = LuxurySerif, fontSize = 11.sp
+            )
+        }
+    }
+}
+
 internal fun plainAmount(value: Double): String =
     if (value == Math.floor(value)) value.toLong().toString() else "%.2f".format(java.util.Locale.US, value)
 
@@ -168,7 +231,7 @@ internal suspend fun TransactionEditorState.save(context: Context, db: ExpenseDa
     }
     val editing = editingId
     val linked = editing?.let { id -> splitDao.getPayments().firstOrNull { it.transactionId == id } }
-    val wantsSplit = splitEnabled && transactionType == "EXPENSE" && linked == null
+    val wantsSplit = !splitLocked && splitEnabled && transactionType == "EXPENSE" && linked == null
     val wantsPayment = transactionType == "INCOME" && splitPaymentEnabled
     val drafts = if (wantsSplit) memberDrafts(parsedAmount).also { (_, error) -> if (error != null) return EditorSaveResult(error) }.first else null
     if (wantsPayment && splitPaymentSplitId == null) return EditorSaveResult("Choose the split this payment is for")
@@ -202,12 +265,15 @@ internal suspend fun TransactionEditorState.save(context: Context, db: ExpenseDa
         editing
     }
     val messages = mutableListOf<String>()
-    if (savedId > 0) {
+    if (savedId > 0 && !splitLocked) {
         if (drafts != null) {
             splitDao.saveSplit(savedId, splitName.trim().ifBlank { merchant }, parsedAmount, drafts)
         } else {
             // Split unticked: the transaction now holds the full amount again.
-            splitDao.splitForTransaction(savedId)?.let { splitDao.deleteSplit(it.id) }
+            splitDao.splitForTransaction(savedId)?.let {
+                splitDao.deleteSplit(it.id)
+                splitDao.setTransactionAmount(savedId, storedAmount)
+            }
         }
         if (transactionType == "INCOME") {
             val chosen = splitPaymentSplitId
@@ -253,7 +319,9 @@ internal fun TransactionEditorDialog(
     splitSummaries: List<SplitSummary>,
     splitPayments: List<SplitPaymentEntity>,
     onSave: () -> Unit,
-    onRemoveLinkedPayment: (Long) -> Unit
+    onRemoveLinkedPayment: (Long) -> Unit,
+    goalProgress: List<GoalProgress> = emptyList(),
+    onRemoveFromSplit: (Long) -> Unit = {}
 ) = with(state) {
         // Set when the transaction being edited is a repayment linked to a split.
         val editorLinkedPayment = editingId?.let { id -> splitPayments.firstOrNull { it.transactionId == id } }
@@ -277,7 +345,16 @@ internal fun TransactionEditorDialog(
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
-                        label = { Text(if (splitEnabled && transactionType == "EXPENSE") "Total bill ₹" else "Amount ₹") },
+                        label = {
+                            Text(
+                                when {
+                                    splitLocked -> "Your share ₹"
+                                    splitEnabled && transactionType == "EXPENSE" -> "Total bill ₹"
+                                    else -> "Amount ₹"
+                                }
+                            )
+                        },
+                        enabled = !splitLocked,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -573,6 +650,7 @@ internal fun TransactionEditorDialog(
                             }
                         }
                     }
+                    GoalProgressSection(goalProgress)
                     if (editingId != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8)).padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Checkbox(
@@ -589,15 +667,8 @@ internal fun TransactionEditorDialog(
                         }
                     }
                     if (transactionType == "INCOME") {
-                        SplitPaymentEditorSection(
-                            enabled = splitPaymentEnabled,
-                            onEnabledChange = { splitPaymentEnabled = it },
-                            splits = splitSummaries,
-                            chosenSplitId = splitPaymentSplitId,
-                            onChoose = { splitPaymentSplitId = it.split.id; splitPaymentMemberId = null },
-                            chosenMemberId = splitPaymentMemberId,
-                            onChooseMember = { splitPaymentMemberId = it }
-                        )
+                        // No split part on an income. Incomes are linked to a split from Transactions
+                        // (select them, then "Add split"); an existing link is kept as it is on save.
                     } else if (editorLinkedPayment != null) {
                         // This transaction is a friend's repayment into a split.
                         val parent = splitSummaries.firstOrNull { it.split.id == editorLinkedPayment.splitId }
@@ -612,6 +683,18 @@ internal fun TransactionEditorDialog(
                             TextButton(onClick = {
                                 onRemoveLinkedPayment(editorLinkedPayment.id)
                             }) { Text("Remove", color = Coral, fontFamily = LuxurySerif) }
+                        }
+                    } else if (splitLocked) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF2E8)).padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("In split \"$lockedSplitName\"", color = Ink, fontFamily = LuxurySerif, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("One of $lockedSpendCount spends · full amount ₹${com.smartexpensetracker.util.money(lockedFullAmount)}",
+                                    color = Muted, fontFamily = LuxurySerif, fontSize = 11.sp)
+                            }
+                            TextButton(onClick = { editingId?.let(onRemoveFromSplit) }) { Text("Remove", color = Coral, fontFamily = LuxurySerif) }
                         }
                     } else if (transactionType == "EXPENSE") {
                         SplitEditorSection(

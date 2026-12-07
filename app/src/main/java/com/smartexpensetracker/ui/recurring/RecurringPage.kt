@@ -43,8 +43,7 @@ internal fun RecurringPage(
     var remind by remember { mutableStateOf(true) }
     var showPicker by remember { mutableStateOf(false) }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 96.dp)) {
-        item { Text("Recurring payments", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

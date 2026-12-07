@@ -21,6 +21,21 @@ data class SplitEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+/**
+ * A spend that is part of a split. A split can hold several spends (a trip, a party): each keeps
+ * only the user's share as its amount, and its full amount is kept here.
+ */
+@Entity(
+    tableName = "split_bills",
+    indices = [Index(value = ["splitId"]), Index(value = ["transactionId"], unique = true)]
+)
+data class SplitBillEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val splitId: Long,
+    val transactionId: Long,
+    val fullAmount: Double
+)
+
 /** One person in a split, the user included (`isMe`). Shares may differ between people. */
 @Entity(tableName = "split_members", indices = [Index(value = ["splitId"])])
 data class SplitMemberEntity(
@@ -62,6 +77,8 @@ data class SplitSummary(
     val source: ExpenseEntity?,
     val payments: List<SplitPaymentEntity>,
     val members: List<MemberStatus>,
+    /** The spends that make up the bill (one for a simple split). */
+    val bills: List<SplitBillEntity>,
     val paidPeople: Int,
     val collected: Double
 ) {
@@ -72,6 +89,9 @@ data class SplitSummary(
 
     /** Other people who have not paid. Unnamed payments (cash with no name) are not matched here. */
     val unpaid: List<MemberStatus> get() = if (isSettled) emptyList() else members.filter { !it.member.isMe && !it.paid }
+
+    /** Ids of the spends in this split. */
+    val billTransactionIds: Set<Long> get() = bills.map { it.transactionId }.toSet()
 
     /** Saved members only (id > 0): ones a payment can be linked to. */
     val linkableMembers: List<SplitMemberEntity> get() = members.map { it.member }.filter { it.id > 0 && !it.isMe }
@@ -100,8 +120,10 @@ fun buildSplitSummaries(
     splits: List<SplitEntity>,
     payments: List<SplitPaymentEntity>,
     transactions: List<ExpenseEntity>,
-    members: List<SplitMemberEntity> = emptyList()
+    members: List<SplitMemberEntity> = emptyList(),
+    bills: List<SplitBillEntity> = emptyList()
 ): List<SplitSummary> {
+    val billsBySplit = bills.groupBy { it.splitId }
     val byId = transactions.associateBy { it.id }
     val paymentsBySplit = payments.groupBy { it.splitId }
     val membersBySplit = members.groupBy { it.splitId }
@@ -123,6 +145,8 @@ fun buildSplitSummaries(
             source = byId[split.transactionId],
             payments = own,
             members = statuses,
+            // Splits saved before several spends were possible have just their own transaction.
+            bills = billsBySplit[split.id] ?: listOf(SplitBillEntity(splitId = split.id, transactionId = split.transactionId, fullAmount = split.totalAmount)),
             paidPeople = (statuses.count { it.paid } + unnamed).coerceAtMost(split.peopleCount),
             collected = myShare + own.sumOf(amountOf)
         )
@@ -149,7 +173,7 @@ fun suggestSplitPayments(
 ): List<SplitSuggestion> {
     val open = splits.filter { !it.isSettled && it.unpaid.isNotEmpty() }
     if (open.isEmpty()) return emptyList()
-    val sourceIds = splits.map { it.split.transactionId }.toSet()
+    val sourceIds = splits.flatMap { it.billTransactionIds }.toSet()
     return transactions.asSequence()
         .filter {
             it.transactionType == "INCOME" && it.id !in linkedTransactionIds &&
@@ -181,3 +205,16 @@ private fun suggestionFor(tx: ExpenseEntity, open: List<SplitSummary>, tolerance
     }
     return fallback
 }
+
+/** Shares scaled to a new total, keeping each person's part of the bill; rounding goes to the user. */
+fun scaleShares(members: List<SplitMemberEntity>, oldTotal: Double, newTotal: Double): List<SplitMemberEntity> {
+    if (members.isEmpty()) return members
+    val ratio = if (oldTotal > 0) newTotal / oldTotal else 0.0
+    val others = members.filter { !it.isMe }.map { it.copy(share = (it.share * ratio * 100).roundToLong() / 100.0) }
+    val mine = (newTotal - others.sumOf { it.share }).let { (it * 100).roundToLong() / 100.0 }
+    return members.map { m -> if (m.isMe) m.copy(share = mine) else others.first { it.id == m.id && it.position == m.position } }
+}
+
+/** The user's part of one spend, given their share of the whole split. */
+fun myPartOf(fullAmount: Double, myShare: Double, total: Double): Double =
+    if (total <= 0) fullAmount else (fullAmount * myShare / total * 100).roundToLong() / 100.0

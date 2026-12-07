@@ -398,13 +398,23 @@ internal fun DashboardPage(
                 }
             }
         } else {
-            items(latestTransactions, key = { "home-txn-${it.id}" }) { transaction ->
-                Card(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(15.dp)
-                ) {
-                    TransactionRow(transaction, onClick = { onEdit(transaction) })
+            // One list item, so the page's wide spacing between sections does not apply between rows:
+            // the same cards and padding as the Transactions page.
+            item(key = "home-recent") {
+                Column {
+                    latestTransactions.forEach { transaction ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, Color(0xFFF1EAE3)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TransactionRow(transaction, inGroupedCard = true, onClick = { onEdit(transaction) })
+                            }
+                        }
+                    }
                 }
             }
         }
